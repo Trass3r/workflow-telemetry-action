@@ -54908,10 +54908,10 @@ function reportWorkflowMetrics() {
             : null;
         const postContentItems = [];
         if (cpuXAxis && cpuYAxis && userCpuYAxis) {
-            postContentItems.push('### CPU Metrics', '```mermaid', '---', 'config:', '    xyChart:', '        xAxis:', '            showLabel: false', '    themeVariables:', '        xyChart:', `            plotColorPalette: '#5ABFBF, #F86886'`, '---', 'xychart', '    title "CPU Load (%)"', `    x-axis [${cpuXAxis}]`, `    bar [${cpuYAxis}]`, `    bar [${userCpuYAxis}]`, '```', '');
+            postContentItems.push('### CPU Metrics', '```mermaid', '---', 'config:', '    xyChart:', '        xAxis:', '            showLabel: false', '    maxTextSize: 150000', '    theme: dark', '---', 'xychart', '    title "CPU Load (%)"', `    x-axis [${cpuXAxis}]`, `    bar [${cpuYAxis}]`, `    bar [${userCpuYAxis}]`, '```', '');
         }
         if (memoryXAxis && memoryYAxis && activeMemoryYAxis) {
-            postContentItems.push('### Memory Metrics', '```mermaid', '---', 'config:', '    xyChart:', '        xAxis:', '            showLabel: false', '    themeVariables:', '        xyChart:', `            plotColorPalette: '#F5F5F5, #F86886'`, '---', 'xychart', '    title "Memory Usage (MB)"', `    x-axis [${memoryXAxis}]`, `    bar [${memoryYAxis}]`, `    bar [${activeMemoryYAxis}]`, '```', '');
+            postContentItems.push('### Memory Metrics', '```mermaid', '---', 'config:', '    xyChart:', '        xAxis:', '            showLabel: false', '    maxTextSize: 150000', '    theme: dark', '---', 'xychart', '    title "Memory Usage (MB)"', `    x-axis [${memoryXAxis}]`, `    bar [${memoryYAxis}]`, `    bar [${activeMemoryYAxis}]`, '```', '');
         }
         return postContentItems.join('\n');
     });
