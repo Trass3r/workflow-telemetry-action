@@ -15,6 +15,8 @@ export interface MemoryStats {
   readonly totalMemoryMb: number
   readonly activeMemoryMb: number
   readonly availableMemoryMb: number
+  readonly swapUsedMb: number
+  readonly swapTotalMb: number
 }
 
 export interface NetworkStats {
@@ -48,6 +50,7 @@ export interface ProcessedCPUStats {
 export interface ProcessedMemoryStats {
   readonly activeMemoryX: ProcessedStats[]
   readonly availableMemoryX: ProcessedStats[]
+  readonly swapUsedX: ProcessedStats[]
 }
 
 export interface ProcessedNetworkStats {

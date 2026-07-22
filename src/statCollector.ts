@@ -17,7 +17,7 @@ import {
   WorkflowJobType
 } from './interfaces'
 import * as logger from './logger'
-import { getLineGraph, getStackedAreaGraph } from './graphing'
+import { getLineGraph, getMemoryGraph, getStackedAreaGraph } from './graphing'
 
 const STAT_SERVER_PORT = 7777
 
@@ -49,7 +49,6 @@ async function reportWorkflowMetrics(): Promise<string> {
   }
 
   const { userLoadX, systemLoadX } = await getCPUStats()
-  const { activeMemoryX, availableMemoryX } = await getMemoryStats()
   const { networkReadX, networkWriteX } = await getNetworkStats()
   const { diskReadX, diskWriteX } = await getDiskStats()
   const { diskAvailableX, diskUsedX } = await getDiskSizeStats()
@@ -74,28 +73,26 @@ async function reportWorkflowMetrics(): Promise<string> {
         })
       : null
 
-  const memoryUsageContent =
-    activeMemoryX &&
-    activeMemoryX.length &&
-    availableMemoryX &&
-    availableMemoryX.length
-      ? await getStackedAreaGraph({
-          label: 'Memory Usage (MB)',
-          axisColor,
-          areas: [
-            {
-              label: 'Used',
-              color: '#377eb899',
-              points: activeMemoryX
-            },
-            {
-              label: 'Free',
-              color: '#4daf4a99',
-              points: availableMemoryX
-            }
-          ]
-        })
-      : null
+  const memoryStats = await getMemoryStats()
+  const {
+    activeMemoryX,
+    totalRamMb,
+    totalRamPlusSwapMb,
+    memoryStartTime,
+    memoryEndTime
+  } = memoryStats
+
+  const memoryUsageContent = activeMemoryX.length
+    ? await getMemoryGraph({
+        label: 'Memory Usage (MB)',
+        axisColor,
+        startTime: memoryStartTime ?? Date.now(),
+        endTime: memoryEndTime ?? Date.now(),
+        totalRamMb,
+        totalRamPlusSwapMb,
+        usedPoints: activeMemoryX
+      })
+    : null
 
   const networkIOReadContent =
     networkReadX && networkReadX.length
@@ -238,9 +235,18 @@ async function getCPUStats(): Promise<ProcessedCPUStats> {
   return { userLoadX, systemLoadX }
 }
 
-async function getMemoryStats(): Promise<ProcessedMemoryStats> {
+async function getMemoryStats(): Promise<{
+  activeMemoryX: ProcessedStats[]
+  totalRamMb: number
+  totalRamPlusSwapMb: number
+  memoryStartTime: number | null
+  memoryEndTime: number | null
+}> {
   const activeMemoryX: ProcessedStats[] = []
-  const availableMemoryX: ProcessedStats[] = []
+  const totalRamMb = NaN
+  const totalRamPlusSwapMb = NaN
+  let memoryStartTime: number | null = null
+  let memoryEndTime: number | null = null
 
   logger.debug('Getting memory stats ...')
   const response = await axios.get(
@@ -259,16 +265,27 @@ async function getMemoryStats(): Promise<ProcessedMemoryStats> {
           : 0
     })
 
-    availableMemoryX.push({
-      x: element.time,
-      y:
-        element.availableMemoryMb && element.availableMemoryMb > 0
-          ? element.availableMemoryMb
-          : 0
-    })
+    if (memoryStartTime === null) {
+      memoryStartTime = element.time
+    }
+    memoryEndTime = element.time
   })
 
-  return { activeMemoryX, availableMemoryX }
+  // The latest sample carries the final totals; the first sample's RAM
+  // total is good enough if the runtime never changes.
+  const last: MemoryStats | undefined = response.data[response.data.length - 1]
+  const ram = last ? last.totalMemoryMb : totalRamMb
+  const swap = last ? last.swapTotalMb : 0
+
+  return {
+    activeMemoryX,
+    totalRamMb: Number.isFinite(ram) ? ram : totalRamMb,
+    totalRamPlusSwapMb:
+      (Number.isFinite(ram) ? ram : totalRamMb) +
+      (Number.isFinite(swap) ? swap : 0),
+    memoryStartTime,
+    memoryEndTime
+  }
 }
 
 async function getNetworkStats(): Promise<ProcessedNetworkStats> {

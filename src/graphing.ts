@@ -1,12 +1,8 @@
-import { LineGraphOptions, StackedAreaGraphOptions } from './interfaces'
-
-function formatTime(date: Date): string {
-  const hours = date.getHours().toString().padStart(2, '0')
-  const minutes = date.getMinutes().toString().padStart(2, '0')
-  const seconds = date.getSeconds().toString().padStart(2, '0')
-
-  return `${hours}:${minutes}:${seconds}`
-}
+import {
+  LineGraphOptions,
+  ProcessedStats,
+  StackedAreaGraphOptions
+} from './interfaces'
 
 function formatPlaceHolderImage(label: string, color: string): string {
   const hexColor = color.substring(0, 7).replace('#', '')
@@ -14,48 +10,76 @@ function formatPlaceHolderImage(label: string, color: string): string {
   return `![${label}](https://placehold.co/${size}x${size}/${hexColor}/${hexColor})`
 }
 
-export async function getLineGraph(options: LineGraphOptions): Promise<string> {
-  const payload = {
-    options: {
-      width: 1200,
-      height: 350,
-      xAxis: {
-        label: 'Time'
-      },
-      yAxis: {
-        label: options.label
-      },
-      timeTicks: {
-        unit: 'auto'
-      }
-    },
+// Convert a Date to a 6-digit UTC HHMMSS number, e.g. 11:53:30 -> 115330.
+// Used so the x-axis range encodes a readable timestamp in a compact form.
+function formatHhmmss(date: Date): number {
+  const hours = date.getUTCHours()
+  const minutes = date.getUTCMinutes()
+  const seconds = date.getUTCSeconds()
+  return hours * 10000 + minutes * 100 + seconds
+}
 
-    lines: [options.line]
+// Restrict how many decimal places we emit, but only for "large" floats so
+// that small values (< 1) don't get collapsed to 0.
+function formatValue(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0
   }
+  const abs = Math.abs(value)
+  if (abs === 0) {
+    return 0
+  }
+  // Tiny values keep full precision - toFixed would lose them entirely.
+  if (abs < 1) {
+    return value
+  }
+  // Integers and larger numbers are trimmed to two decimals.
+  return Number(value.toFixed(2))
+}
 
-  const line = payload.lines[0]
+// Reduce a series to just the first and last sample. With two x-axis ticks
+// (start --> end) Mermaid only supports two data points per series, and this
+// also collapses very long workflows into a compact chart.
+function subSample(points: ProcessedStats[]): ProcessedStats[] {
+  if (points.length <= 2) {
+    return points
+  }
+  return [points[0], points[points.length - 1]]
+}
 
-  const chartContent = `\`\`\`mermaid
+function buildChartHeader(
+  width: number,
+  height: number,
+  plotColorPalette: string
+): string {
+  return `\`\`\`mermaid
 ---
 config:
   xyChart:
-    width: ${payload.options.width}
-    height: ${payload.options.height}
+    width: ${width}
+    height: ${height}
     xAxis:
       labelFontSize: 10
-      showLabel: false
       showTick: true
   themeVariables:
     xyChart:
-      plotColorPalette: '${line.color}'
+      plotColorPalette: '${plotColorPalette}'
 ---
-xychart
-  x-axis "${payload.options.xAxis.label}" [${line.points
-    .map(point => formatTime(new Date(point.x)))
-    .map(time => `"${time}"`)
-    .join(', ')}]
-  y-axis "${payload.options.yAxis.label}"
-  line [${line.points.map(point => point.y).join(', ')}]
+xychart`
+}
+
+export async function getLineGraph(options: LineGraphOptions): Promise<string> {
+  const width = 1200
+  const height = 350
+
+  const sampled = subSample(options.line.points)
+  const xFirst = formatHhmmss(new Date(sampled[0].x))
+  const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x))
+
+  const chartContent = `${buildChartHeader(width, height, options.line.color)}
+  x-axis "${options.label}" ${xFirst} --> ${xLast}
+  y-axis "${options.label}"
+  line [${sampled.map(p => formatValue(p.y)).join(', ')}]
 \`\`\``
 
   return chartContent.trim()
@@ -64,29 +88,23 @@ xychart
 export async function getStackedAreaGraph(
   options: StackedAreaGraphOptions
 ): Promise<string> {
-  const payload = {
-    options: {
-      width: 1200,
-      height: 350,
-      xAxis: {
-        label: 'Time'
-      },
-      yAxis: {
-        label: options.label
-      },
-      timeTicks: {
-        unit: 'auto'
-      }
-    },
-    areas: options.areas
-  }
+  const width = 1200
+  const height = 350
 
-  const firstArea = payload.areas[0] // Assuming all areas have the same x values
+  const firstArea = options.areas[0] // Assuming all areas share x values
+  const sampledFirst = subSample(firstArea.points)
+  const xFirst = formatHhmmss(new Date(sampledFirst[0].x))
+  const xLast = formatHhmmss(new Date(sampledFirst[sampledFirst.length - 1].x))
 
+  // Sum each area on top of the previous one to produce stacked values.
   const stackedBars: number[][] = []
+  const sampledAreas = options.areas.map(area => ({
+    label: area.label,
+    color: area.color,
+    points: subSample(area.points)
+  }))
 
-  for (const a of payload.areas) {
-    // construct stacked bars by summing y values of current area and all previous areas
+  for (const a of sampledAreas) {
     const lastStackedBar =
       stackedBars.length > 0
         ? stackedBars[stackedBars.length - 1]
@@ -97,38 +115,93 @@ export async function getStackedAreaGraph(
     stackedBars.push(currentStackedBar)
   }
 
+  const plotColorPalette = [...sampledAreas]
+    .reverse()
+    .flatMap((area, i) => [
+      area.color,
+      `${area.color.substring(0, 7)}${((50 / sampledAreas.length) * (i + 1) + 10 * (i + 1)).toFixed(0)}`
+    ])
+    .join(', ')
+
+  const series = [...stackedBars]
+    .reverse()
+    .flatMap(bar => [
+      `line [${bar.map(formatValue).join(', ')}]`,
+      `bar [${bar.map(formatValue).join(', ')}]`
+    ])
+    .join('\n  ')
+
+  const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
+  x-axis "${options.label}" ${xFirst} --> ${xLast}
+  y-axis "${options.label}"
+  ${series}
+\`\`\`
+${sampledAreas.map(area => `${formatPlaceHolderImage(area.label, area.color)} **${area.label}**`).join('\n')}
+`
+
+  return chartContent.trim()
+}
+
+// Variant for the memory view: two constant reference lines for total RAM
+// and total RAM + swap, plus one real graph of used memory.
+export async function getMemoryGraph(options: {
+  readonly label: string
+  readonly axisColor: string
+  readonly startTime: number
+  readonly endTime: number
+  readonly totalRamMb: number
+  readonly totalRamPlusSwapMb: number
+  readonly usedPoints: ProcessedStats[]
+}): Promise<string> {
+  const width = 1200
+  const height = 350
+
+  const sampled = subSample(options.usedPoints)
+  const xFirst = formatHhmmss(new Date(options.startTime))
+  const xLast = formatHhmmss(new Date(options.endTime))
+
+  // If sampling dropped a point, make sure we still have two timestamps to
+  // match the two y-values we emit below.
+  const xStart =
+    sampled.length > 0 ? formatHhmmss(new Date(sampled[0].x)) : xFirst
+  const xEnd =
+    sampled.length > 1
+      ? formatHhmmss(new Date(sampled[sampled.length - 1].x))
+      : xLast
+
+  const totalRam = formatValue(options.totalRamMb)
+  const totalRamPlusSwap = formatValue(options.totalRamPlusSwapMb)
+  const usedValues = sampled.map(p => formatValue(p.y))
+  // Ensure exactly two entries to match the two x ticks.
+  while (usedValues.length < 2) {
+    usedValues.push(
+      usedValues.length === 0 ? 0 : usedValues[usedValues.length - 1]
+    )
+  }
+
   const chartContent = `\`\`\`mermaid
 ---
 config:
   xyChart:
-    width: ${payload.options.width}
-    height: ${payload.options.height}
+    width: ${width}
+    height: ${height}
     xAxis:
       labelFontSize: 10
-      showLabel: false
       showTick: true
   themeVariables:
     xyChart:
-      plotColorPalette: '${[...payload.areas]
-        .reverse()
-        .flatMap((area, i) => [
-          area.color,
-          `${area.color.substring(0, 7)}${((50 / payload.areas.length) * (i + 1) + 10 * (i + 1)).toFixed(0)}`
-        ])
-        .join(', ')}'
+      plotColorPalette: '#e41a1c99, #ff7f0099, #377eb899'
 ---
 xychart
-  x-axis "${payload.options.xAxis.label}" [${firstArea.points
-    .map(point => formatTime(new Date(point.x)))
-    .map(time => `"${time}"`)
-    .join(', ')}]
-  y-axis "${payload.options.yAxis.label}"
-  ${[...stackedBars]
-    .reverse()
-    .flatMap(bar => [`line [${bar.join(', ')}]`, `bar [${bar.join(', ')}]`])
-    .join('\n  ')}
+  x-axis "${options.label}" ${xStart} --> ${xEnd}
+  y-axis "${options.label}"
+  line [${totalRam}, ${totalRam}]
+  line [${totalRamPlusSwap}, ${totalRamPlusSwap}]
+  line [${usedValues.join(', ')}]
 \`\`\`
-${payload.areas.map(area => `${formatPlaceHolderImage(area.label, area.color)} **${area.label}**`).join('\n')}
+![Total RAM](https://placehold.co/14x14/e41a1c/e41a1c) **Total RAM**
+![Total RAM + Swap](https://placehold.co/14x14/ff7f00/ff7f00) **Total RAM + Swap**
+![Used](https://placehold.co/14x14/377eb8/377eb8) **Used**
 `
 
   return chartContent.trim()

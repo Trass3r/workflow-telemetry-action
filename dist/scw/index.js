@@ -25804,7 +25804,9 @@ function collectMemoryStats(statTime, timeInterval) {
             time: statTime,
             totalMemoryMb: data.total / 1024 / 1024,
             activeMemoryMb: data.active / 1024 / 1024,
-            availableMemoryMb: data.available / 1024 / 1024
+            availableMemoryMb: data.available / 1024 / 1024,
+            swapUsedMb: data.swapused / 1024 / 1024,
+            swapTotalMb: data.swaptotal / 1024 / 1024
         };
         memoryStatsHistogram.push(memoryStats);
     })
