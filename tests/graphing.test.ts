@@ -1,7 +1,13 @@
 /* eslint-disable no-console */
 import { beforeAll, describe, expect, test } from 'vitest'
-import { getLineGraph, getStackedAreaGraph } from '../src/graphing'
+import {
+  getLineGraph,
+  getStackedAreaGraph,
+  getMemoryGraph
+} from '../src/graphing'
 import { faker } from '@faker-js/faker'
+import mermaid from 'mermaid'
+import { assertValidMermaid } from './test-utils'
 
 const BLACK = '#000000'
 
@@ -14,6 +20,7 @@ const arrayRange = (start: number, stop: number, step = 1): number[] =>
 beforeAll(() => {
   faker.seed(123)
   faker.setDefaultRefDate(new Date('2024-01-01T00:00:00.000Z'))
+  mermaid.initialize({ startOnLoad: false })
 })
 
 describe('getLineGraph', () => {
@@ -43,6 +50,37 @@ describe('getLineGraph', () => {
     expect(result.length).toBeLessThan(65000) // 65k
 
     expect(result).toMatchSnapshot()
+
+    await assertValidMermaid(mermaid, result)
+  })
+})
+
+describe('getMemoryGraph', () => {
+  test('getMemoryGraph should return a graph response', async () => {
+    const startingTimestamp = faker.date.recent().getTime()
+    const range = arrayRange(1, 99)
+
+    const usedPoints = range.map(n => ({
+      x: n * 1000 + startingTimestamp,
+      y: faker.number.int({ min: 100, max: 8000 })
+    }))
+
+    const result = await getMemoryGraph({
+      label: 'Memory Usage (MB)',
+      axisColor: BLACK,
+      startTime: usedPoints[0].x,
+      endTime: usedPoints[usedPoints.length - 1].x,
+      totalRamMb: 15983.23,
+      totalRamPlusSwapMb: 81919.23,
+      usedPoints
+    })
+
+    expect(result.length).toBeGreaterThan(100)
+    expect(result.length).toBeLessThan(65000)
+
+    expect(result).toMatchSnapshot()
+
+    await assertValidMermaid(mermaid, result)
   })
 })
 
@@ -85,5 +123,7 @@ describe('getStackedAreaGraph', () => {
     expect(result.length).toBeLessThan(65000) // 65k
 
     expect(result).toMatchSnapshot()
+
+    await assertValidMermaid(mermaid, result)
   })
 })

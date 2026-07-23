@@ -25765,7 +25765,7 @@ const http_1 = __nccwpck_require__(3685);
 const systeminformation_1 = __importDefault(__nccwpck_require__(4147));
 const logger = __importStar(__nccwpck_require__(4636));
 const STATS_FREQ = parseInt(process.env.WORKFLOW_TELEMETRY_STAT_FREQ || '') || 5000;
-const SERVER_HOST = 'localhost';
+const SERVER_HOST = '127.0.0.1';
 // TODO
 // It is better to find an available/free port automatically and use it.
 // Then the post script (`post.ts`) needs to know the selected port.
