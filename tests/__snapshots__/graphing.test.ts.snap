@@ -12,13 +12,14 @@ config:
       showTick: true
   themeVariables:
     xyChart:
-      plotColorPalette: '#be4d25'
+      plotColorPalette: '#4daf4a'
 ---
 xychart
-  x-axis "Time" 164255 --> 164433
-  y-axis "Network I/O Read (MB)"
+  x-axis "Time (hhmmss)" 164255 --> 164433
+  y-axis "Network I/O (MB)"
   line [29,2,100,35]
-\`\`\`"
+\`\`\`
+\`#4daf4a\` **Read**"
 `;
 
 exports[`getMemoryGraph > getMemoryGraph should return a graph response 1`] = `
@@ -33,17 +34,17 @@ config:
       showTick: true
   themeVariables:
     xyChart:
-      plotColorPalette: '#e41a1c99, #ff7f0099, #377eb899'
+      plotColorPalette: '#e41a1c99, #d95f0299, #377eb899'
 ---
 xychart
-  x-axis "Time" 121854 --> 122032
+  x-axis "Time (hhmmss)" 121854 --> 122032
   y-axis "Memory Usage (MB)"
-  line [15983.23,15983.23]
   line [81919.23,81919.23]
+  line [15983.23,15983.23]
   line [5367,121,7908,1061]
 \`\`\`
-\`#e41a1c\` **Total RAM**
-\`#ff7f00\` **Total RAM + Swap**
+\`#e41a1c\` **Total RAM + Swap**
+\`#d95f02\` **Total RAM**
 \`#377eb8\` **Used**"
 `;
 
@@ -59,13 +60,15 @@ config:
       showTick: true
   themeVariables:
     xyChart:
-      plotColorPalette: '#ff7f0099, #e41a1c99'
+      plotColorPalette: '#ff7f0099, #ff7f0035, #e41a1c99, #e41a1c70'
 ---
 xychart
-  x-axis "Time" 130124 --> 130302
+  x-axis "Time (hhmmss)" 130124 --> 130302
   y-axis "CPU Load (%)"
   line [100,100,100,100]
+  bar [100,100,100,100]
   line [7,100,1,60]
+  bar [7,100,1,60]
 \`\`\`
 \`#e41a1c\` **User Load**
 \`#ff7f00\` **System Load**"

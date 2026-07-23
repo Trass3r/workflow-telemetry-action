@@ -114,15 +114,40 @@ export async function getLineGraph(options: LineGraphOptions): Promise<string> {
   const width = 1200
   const height = 350
 
-  const sampled = subSample(options.line.points, options.maxSamples)
-  const xFirst = formatHhmmss(new Date(sampled[0].x))
-  const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x))
+  // Sample all lines independently
+  const sampledLines = options.lines.map(line => ({
+    label: line.label,
+    color: line.color,
+    points: subSample(line.points, options.maxSamples)
+  }))
 
-  const chartContent = `${buildChartHeader(width, height, options.line.color)}
-  x-axis "Time" ${xFirst} --> ${xLast}
+  // Compute global x-axis range across all lines
+  let xFirst = Infinity
+  let xLast = -Infinity
+  for (const line of sampledLines) {
+    if (line.points.length > 0) {
+      const first = formatHhmmss(new Date(line.points[0].x))
+      const last = formatHhmmss(new Date(line.points[line.points.length - 1].x))
+      if (first < xFirst) xFirst = first
+      if (last > xLast) xLast = last
+    }
+  }
+
+  // plotColorPalette assigns colors sequentially to line entries.
+  // The order here is the same as chart lines and legend.
+  const plotColorPalette = sampledLines.map(l => l.color).join(', ')
+
+  const series = sampledLines
+    .map(line => `line [${line.points.map(p => formatValue(p.y)).join(',')}]`)
+    .join('\n  ')
+
+  const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
+  x-axis "Time (hhmmss)" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
-  line [${sampled.map(p => formatValue(p.y)).join(',')}]
-\`\`\``
+  ${series}
+\`\`\`
+${sampledLines.map(l => formatLegendSwatch(l.label, l.color)).join('\n')}
+`
 
   return chartContent.trim()
 }
@@ -157,24 +182,24 @@ export async function getStackedAreaGraph(
     stackedBars.push(currentStackedBar)
   }
 
-  const plotColorPalette = [...stackedBars]
+  const plotColorPalette = [...sampledAreas]
     .reverse()
-    .flatMap((bar, i) => {
-      const area = sampledAreas[stackedBars.length - 1 - i]
-      return [area.color]
-    })
+    .flatMap((area, i) => [
+      area.color,
+      `${area.color.substring(0, 7)}${((50 / sampledAreas.length) * (i + 1) + 10 * (i + 1)).toFixed(0)}`
+    ])
     .join(', ')
 
-  // Use only lines (no duplicate bars) for a clean stacked-line visual.
-  // Mermaid xychart doesn't natively support filled area graphs, and
-  // emulating them with bars creates a messy dual line+bar appearance.
   const series = [...stackedBars]
     .reverse()
-    .map(bar => `line [${bar.map(formatValue).join(',')}]`)
+    .flatMap(bar => [
+      `line [${bar.map(formatValue).join(',')}]`,
+      `bar [${bar.map(formatValue).join(',')}]`
+    ])
     .join('\n  ')
 
   const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
-  x-axis "Time" ${xFirst} --> ${xLast}
+  x-axis "Time (hhmmss)" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   ${series}
 \`\`\`
@@ -223,6 +248,8 @@ export async function getMemoryGraph(options: {
     )
   }
 
+  // plotColorPalette assigns colors sequentially to line entries.
+  // Order: Total RAM + Swap (red), Total RAM (dark orange), Used (blue).
   const chartContent = `\`\`\`mermaid
 ---
 config:
@@ -234,17 +261,17 @@ config:
       showTick: true
   themeVariables:
     xyChart:
-      plotColorPalette: '#e41a1c99, #ff7f0099, #377eb899'
+      plotColorPalette: '#e41a1c99, #d95f0299, #377eb899'
 ---
 xychart
-  x-axis "Time" ${xStart} --> ${xEnd}
+  x-axis "Time (hhmmss)" ${xStart} --> ${xEnd}
   y-axis "${options.label}"
-  line [${totalRam},${totalRam}]
   line [${totalRamPlusSwap},${totalRamPlusSwap}]
+  line [${totalRam},${totalRam}]
   line [${usedValues.join(',')}]
 \`\`\`
-${formatLegendSwatch('Total RAM', '#e41a1c')}
-${formatLegendSwatch('Total RAM + Swap', '#ff7f009')}
+${formatLegendSwatch('Total RAM + Swap', '#e41a1c')}
+${formatLegendSwatch('Total RAM', '#d95f02')}
 ${formatLegendSwatch('Used', '#377eb8')}
 `
 

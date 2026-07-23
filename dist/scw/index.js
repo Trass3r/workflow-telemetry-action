@@ -25859,19 +25859,49 @@ function collectDiskStats(statTime, timeInterval) {
         logger.error(error);
     });
 }
+const VIRTUAL_FS_TYPES = new Set([
+    'tmpfs',
+    'devtmpfs',
+    'overlay',
+    'squashfs',
+    'proc',
+    'sysfs',
+    'cgroup',
+    'cgroup2',
+    'devpts',
+    'mqueue',
+    'pstore',
+    'hugetlbfs',
+    'securityfs',
+    'selinuxfs',
+    'autofs',
+    'debugfs',
+    'tracefs',
+    'ramfs',
+    'configfs',
+    'fusectl',
+    'efivarfs',
+    'bpf',
+    'binfmt_misc'
+]);
 const diskSizeStatsHistogram = [];
 function collectDiskSizeStats(statTime, timeInterval) {
     return systeminformation_1.default
         .fsSize()
         .then((data) => {
+        // Filter out virtual filesystems (tmpfs, overlay, etc.) so we only
+        // report real disk usage. Summing all filesystems inflates the values
+        // with Docker overlays and large tmpfs mounts that don't consume actual
+        // disk space.
+        const physical = data.filter(fsd => !VIRTUAL_FS_TYPES.has(fsd.type));
         let totalSize = 0, usedSize = 0;
-        for (let fsd of data) {
+        for (let fsd of physical) {
             totalSize += fsd.size;
             usedSize += fsd.used;
         }
         const diskSizeStats = {
             time: statTime,
-            availableSizeMb: Math.floor((totalSize - usedSize) / 1024 / 1024),
+            totalSizeMb: Math.floor(totalSize / 1024 / 1024),
             usedSizeMb: Math.floor(usedSize / 1024 / 1024)
         };
         diskSizeStatsHistogram.push(diskSizeStats);

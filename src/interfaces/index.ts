@@ -33,7 +33,7 @@ export interface DiskStats {
 
 export interface DiskSizeStats {
   readonly time: number
-  readonly availableSizeMb: number
+  readonly totalSizeMb: number
   readonly usedSizeMb: number
 }
 
@@ -43,7 +43,7 @@ export interface ProcessedStats {
 }
 
 export interface ProcessedCPUStats {
-  readonly userLoadX: ProcessedStats[]
+  readonly totalLoadX: ProcessedStats[]
   readonly systemLoadX: ProcessedStats[]
 }
 
@@ -64,18 +64,17 @@ export interface ProcessedDiskStats {
 }
 
 export interface ProcessedDiskSizeStats {
-  readonly diskAvailableX: ProcessedStats[]
+  readonly diskTotalX: ProcessedStats[]
   readonly diskUsedX: ProcessedStats[]
 }
 
 export interface LineGraphOptions {
   readonly label: string
-  readonly axisColor: string
-  readonly line: {
+  readonly lines: {
     readonly label: string
     readonly color: string
     readonly points: ProcessedStats[]
-  }
+  }[]
   /** Max data points per series. Defaults to 1000. */
   readonly maxSamples?: number
 }

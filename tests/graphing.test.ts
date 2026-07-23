@@ -99,14 +99,15 @@ describe('getLineGraph', () => {
     }))
 
     const result = await getLineGraph({
-      label: 'Network I/O Read (MB)',
-      axisColor,
+      label: 'Network I/O (MB)',
       maxSamples: 5,
-      line: {
-        label: 'Read',
-        color: '#be4d25',
-        points: networkReadX
-      }
+      lines: [
+        {
+          label: 'Read',
+          color: '#4daf4a',
+          points: networkReadX
+        }
+      ]
     })
 
     expect(result.length).toBeGreaterThan(100) // Not empty

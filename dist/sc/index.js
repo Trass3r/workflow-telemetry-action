@@ -30338,14 +30338,38 @@ function getLineGraph(options) {
     return __awaiter(this, void 0, void 0, function* () {
         const width = 1200;
         const height = 350;
-        const sampled = subSample(options.line.points, options.maxSamples);
-        const xFirst = formatHhmmss(new Date(sampled[0].x));
-        const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x));
-        const chartContent = `${buildChartHeader(width, height, options.line.color)}
-  x-axis "Time" ${xFirst} --> ${xLast}
+        // Sample all lines independently
+        const sampledLines = options.lines.map(line => ({
+            label: line.label,
+            color: line.color,
+            points: subSample(line.points, options.maxSamples)
+        }));
+        // Compute global x-axis range across all lines
+        let xFirst = Infinity;
+        let xLast = -Infinity;
+        for (const line of sampledLines) {
+            if (line.points.length > 0) {
+                const first = formatHhmmss(new Date(line.points[0].x));
+                const last = formatHhmmss(new Date(line.points[line.points.length - 1].x));
+                if (first < xFirst)
+                    xFirst = first;
+                if (last > xLast)
+                    xLast = last;
+            }
+        }
+        // plotColorPalette assigns colors sequentially to line entries.
+        // The order here is the same as chart lines and legend.
+        const plotColorPalette = sampledLines.map(l => l.color).join(', ');
+        const series = sampledLines
+            .map(line => `line [${line.points.map(p => formatValue(p.y)).join(',')}]`)
+            .join('\n  ');
+        const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
+  x-axis "Time (hhmmss)" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
-  line [${sampled.map(p => formatValue(p.y)).join(',')}]
-\`\`\``;
+  ${series}
+\`\`\`
+${sampledLines.map(l => formatLegendSwatch(l.label, l.color)).join('\n')}
+`;
         return chartContent.trim();
     });
 }
@@ -30371,22 +30395,22 @@ function getStackedAreaGraph(options) {
             const currentStackedBar = a.points.map((point, index) => point.y + lastStackedBar[index]);
             stackedBars.push(currentStackedBar);
         }
-        const plotColorPalette = [...stackedBars]
+        const plotColorPalette = [...sampledAreas]
             .reverse()
-            .flatMap((bar, i) => {
-            const area = sampledAreas[stackedBars.length - 1 - i];
-            return [area.color];
-        })
+            .flatMap((area, i) => [
+            area.color,
+            `${area.color.substring(0, 7)}${((50 / sampledAreas.length) * (i + 1) + 10 * (i + 1)).toFixed(0)}`
+        ])
             .join(', ');
-        // Use only lines (no duplicate bars) for a clean stacked-line visual.
-        // Mermaid xychart doesn't natively support filled area graphs, and
-        // emulating them with bars creates a messy dual line+bar appearance.
         const series = [...stackedBars]
             .reverse()
-            .map(bar => `line [${bar.map(formatValue).join(',')}]`)
+            .flatMap(bar => [
+            `line [${bar.map(formatValue).join(',')}]`,
+            `bar [${bar.map(formatValue).join(',')}]`
+        ])
             .join('\n  ');
         const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
-  x-axis "Time" ${xFirst} --> ${xLast}
+  x-axis "Time (hhmmss)" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   ${series}
 \`\`\`
@@ -30417,6 +30441,8 @@ function getMemoryGraph(options) {
         while (usedValues.length < 2) {
             usedValues.push(usedValues.length === 0 ? 0 : usedValues[usedValues.length - 1]);
         }
+        // plotColorPalette assigns colors sequentially to line entries.
+        // Order: Total RAM + Swap (red), Total RAM (dark orange), Used (blue).
         const chartContent = `\`\`\`mermaid
 ---
 config:
@@ -30428,17 +30454,17 @@ config:
       showTick: true
   themeVariables:
     xyChart:
-      plotColorPalette: '#e41a1c99, #ff7f0099, #377eb899'
+      plotColorPalette: '#e41a1c99, #d95f0299, #377eb899'
 ---
 xychart
-  x-axis "Time" ${xStart} --> ${xEnd}
+  x-axis "Time (hhmmss)" ${xStart} --> ${xEnd}
   y-axis "${options.label}"
-  line [${totalRam},${totalRam}]
   line [${totalRamPlusSwap},${totalRamPlusSwap}]
+  line [${totalRam},${totalRam}]
   line [${usedValues.join(',')}]
 \`\`\`
-${formatLegendSwatch('Total RAM', '#e41a1c')}
-${formatLegendSwatch('Total RAM + Swap', '#ff7f009')}
+${formatLegendSwatch('Total RAM + Swap', '#e41a1c')}
+${formatLegendSwatch('Total RAM', '#d95f02')}
 ${formatLegendSwatch('Used', '#377eb8')}
 `;
         return chartContent.trim();
@@ -30591,25 +30617,17 @@ function reportWorkflowMetrics() {
     return __awaiter(this, void 0, void 0, function* () {
         const theme = core.getInput('theme', { required: false });
         const axisColor = theme === 'dark' ? WHITE : BLACK;
-        const { userLoadX, systemLoadX } = yield getCPUStats();
+        const { totalLoadX, systemLoadX } = yield getCPUStats();
         const { networkReadX, networkWriteX } = yield getNetworkStats();
         const { diskReadX, diskWriteX } = yield getDiskStats();
-        const { diskAvailableX, diskUsedX } = yield getDiskSizeStats();
-        const cpuLoadContent = userLoadX && userLoadX.length && systemLoadX && systemLoadX.length
-            ? yield (0, graphing_1.getStackedAreaGraph)({
+        const { diskTotalX, diskUsedX } = yield getDiskSizeStats();
+        // CPU: Total load + Kernel load as a simple multi-line graph
+        const cpuLoadContent = totalLoadX && totalLoadX.length && systemLoadX && systemLoadX.length
+            ? yield (0, graphing_1.getLineGraph)({
                 label: 'CPU Load (%)',
-                axisColor,
-                areas: [
-                    {
-                        label: 'User Load',
-                        color: '#e41a1c99',
-                        points: userLoadX
-                    },
-                    {
-                        label: 'System Load',
-                        color: '#ff7f0099',
-                        points: systemLoadX
-                    }
+                lines: [
+                    { label: 'Total', color: '#e41a1c', points: totalLoadX },
+                    { label: 'Kernel', color: '#377eb8', points: systemLoadX }
                 ]
             })
             : null;
@@ -30626,65 +30644,33 @@ function reportWorkflowMetrics() {
                 usedPoints: activeMemoryX
             })
             : null;
-        const networkIOReadContent = networkReadX && networkReadX.length
+        // Network I/O: merged read + write into one plot
+        const networkIOContent = networkReadX && networkReadX.length && networkWriteX && networkWriteX.length
             ? yield (0, graphing_1.getLineGraph)({
-                label: 'Network I/O Read (MB)',
-                axisColor,
-                line: {
-                    label: 'Read',
-                    color: '#be4d25',
-                    points: networkReadX
-                }
+                label: 'Network I/O (MB)',
+                lines: [
+                    { label: 'Read', color: '#4daf4a', points: networkReadX },
+                    { label: 'Write', color: '#984ea3', points: networkWriteX }
+                ]
             })
             : null;
-        const networkIOWriteContent = networkWriteX && networkWriteX.length
+        // Disk I/O: merged read + write into one plot
+        const diskIOContent = diskReadX && diskReadX.length && diskWriteX && diskWriteX.length
             ? yield (0, graphing_1.getLineGraph)({
-                label: 'Network I/O Write (MB)',
-                axisColor,
-                line: {
-                    label: 'Write',
-                    color: '#6c25be',
-                    points: networkWriteX
-                }
+                label: 'Disk I/O (MB)',
+                lines: [
+                    { label: 'Read', color: '#ff7f00', points: diskReadX },
+                    { label: 'Write', color: '#a65628', points: diskWriteX }
+                ]
             })
             : null;
-        const diskIOReadContent = diskReadX && diskReadX.length
+        // Disk Size: combined total + used as a simple multi-line graph
+        const diskSizeUsageContent = diskUsedX && diskUsedX.length && diskTotalX && diskTotalX.length
             ? yield (0, graphing_1.getLineGraph)({
-                label: 'Disk I/O Read (MB)',
-                axisColor,
-                line: {
-                    label: 'Read',
-                    color: '#be4d25',
-                    points: diskReadX
-                }
-            })
-            : null;
-        const diskIOWriteContent = diskWriteX && diskWriteX.length
-            ? yield (0, graphing_1.getLineGraph)({
-                label: 'Disk I/O Write (MB)',
-                axisColor,
-                line: {
-                    label: 'Write',
-                    color: '#6c25be',
-                    points: diskWriteX
-                }
-            })
-            : null;
-        const diskSizeUsageContent = diskUsedX && diskUsedX.length && diskAvailableX && diskAvailableX.length
-            ? yield (0, graphing_1.getStackedAreaGraph)({
                 label: 'Disk Usage (MB)',
-                axisColor,
-                areas: [
-                    {
-                        label: 'Used',
-                        color: '#377eb899',
-                        points: diskUsedX
-                    },
-                    {
-                        label: 'Free',
-                        color: '#4daf4a99',
-                        points: diskAvailableX
-                    }
+                lines: [
+                    { label: 'Total', color: '#377eb8', points: diskTotalX },
+                    { label: 'Used', color: '#e41a1c', points: diskUsedX }
                 ]
             })
             : null;
@@ -30695,15 +30681,14 @@ function reportWorkflowMetrics() {
         if (memoryUsageContent) {
             postContentItems.push('### Memory Metrics', '', memoryUsageContent, '');
         }
-        if ((networkIOReadContent && networkIOWriteContent) ||
-            (diskIOReadContent && diskIOWriteContent)) {
+        if (networkIOContent || diskIOContent) {
             postContentItems.push('### IO Metrics', '');
         }
-        if (networkIOReadContent && networkIOWriteContent) {
-            postContentItems.push(`#### Network I/O (Read)`, '', networkIOReadContent, '', `#### Network I/O (Write)`, '', networkIOWriteContent, '');
+        if (networkIOContent) {
+            postContentItems.push('#### Network I/O', '', networkIOContent, '');
         }
-        if (diskIOReadContent && diskIOWriteContent) {
-            postContentItems.push(`#### Disk I/O (Read)`, '', diskIOReadContent, '', `#### Disk I/O (Write)`, '', diskIOWriteContent, '');
+        if (diskIOContent) {
+            postContentItems.push('#### Disk I/O', '', diskIOContent, '');
         }
         if (diskSizeUsageContent) {
             postContentItems.push('### Disk Size Metrics', '', diskSizeUsageContent, '');
@@ -30713,7 +30698,7 @@ function reportWorkflowMetrics() {
 }
 function getCPUStats() {
     return __awaiter(this, void 0, void 0, function* () {
-        const userLoadX = [];
+        const totalLoadX = [];
         const systemLoadX = [];
         logger.debug('Getting CPU stats ...');
         const response = yield axios_1.default.get(`http://localhost:${STAT_SERVER_PORT}/cpu`);
@@ -30721,16 +30706,16 @@ function getCPUStats() {
             logger.debug(`Got CPU stats: ${JSON.stringify(response.data)}`);
         }
         response.data.forEach((element) => {
-            userLoadX.push({
+            totalLoadX.push({
                 x: element.time,
-                y: element.userLoad && element.userLoad > 0 ? element.userLoad : 0
+                y: element.totalLoad && element.totalLoad > 0 ? element.totalLoad : 0
             });
             systemLoadX.push({
                 x: element.time,
                 y: element.systemLoad && element.systemLoad > 0 ? element.systemLoad : 0
             });
         });
-        return { userLoadX, systemLoadX };
+        return { totalLoadX, systemLoadX };
     });
 }
 function getMemoryStats() {
@@ -30818,7 +30803,7 @@ function getDiskStats() {
 }
 function getDiskSizeStats() {
     return __awaiter(this, void 0, void 0, function* () {
-        const diskAvailableX = [];
+        const diskTotalX = [];
         const diskUsedX = [];
         logger.debug('Getting disk size stats ...');
         const response = yield axios_1.default.get(`http://localhost:${STAT_SERVER_PORT}/disk_size`);
@@ -30826,18 +30811,16 @@ function getDiskSizeStats() {
             logger.debug(`Got disk size stats: ${JSON.stringify(response.data)}`);
         }
         response.data.forEach((element) => {
-            diskAvailableX.push({
+            diskTotalX.push({
                 x: element.time,
-                y: element.availableSizeMb && element.availableSizeMb > 0
-                    ? element.availableSizeMb
-                    : 0
+                y: element.totalSizeMb && element.totalSizeMb > 0 ? element.totalSizeMb : 0
             });
             diskUsedX.push({
                 x: element.time,
                 y: element.usedSizeMb && element.usedSizeMb > 0 ? element.usedSizeMb : 0
             });
         });
-        return { diskAvailableX, diskUsedX };
+        return { diskTotalX, diskUsedX };
     });
 }
 ///////////////////////////

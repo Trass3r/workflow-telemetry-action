@@ -38,27 +38,19 @@ async function reportWorkflowMetrics(): Promise<string> {
   const theme: string = core.getInput('theme', { required: false })
   const axisColor = theme === 'dark' ? WHITE : BLACK
 
-  const { userLoadX, systemLoadX } = await getCPUStats()
+  const { totalLoadX, systemLoadX } = await getCPUStats()
   const { networkReadX, networkWriteX } = await getNetworkStats()
   const { diskReadX, diskWriteX } = await getDiskStats()
-  const { diskAvailableX, diskUsedX } = await getDiskSizeStats()
+  const { diskTotalX, diskUsedX } = await getDiskSizeStats()
 
+  // CPU: Total load + Kernel load as a simple multi-line graph
   const cpuLoadContent =
-    userLoadX && userLoadX.length && systemLoadX && systemLoadX.length
-      ? await getStackedAreaGraph({
+    totalLoadX && totalLoadX.length && systemLoadX && systemLoadX.length
+      ? await getLineGraph({
           label: 'CPU Load (%)',
-          axisColor,
-          areas: [
-            {
-              label: 'User Load',
-              color: '#e41a1c99',
-              points: userLoadX
-            },
-            {
-              label: 'System Load',
-              color: '#ff7f0099',
-              points: systemLoadX
-            }
+          lines: [
+            { label: 'Total', color: '#e41a1c', points: totalLoadX },
+            { label: 'Kernel', color: '#377eb8', points: systemLoadX }
           ]
         })
       : null
@@ -84,74 +76,38 @@ async function reportWorkflowMetrics(): Promise<string> {
       })
     : null
 
-  const networkIOReadContent =
-    networkReadX && networkReadX.length
+  // Network I/O: merged read + write into one plot
+  const networkIOContent =
+    networkReadX && networkReadX.length && networkWriteX && networkWriteX.length
       ? await getLineGraph({
-          label: 'Network I/O Read (MB)',
-          axisColor,
-          line: {
-            label: 'Read',
-            color: '#be4d25',
-            points: networkReadX
-          }
+          label: 'Network I/O (MB)',
+          lines: [
+            { label: 'Read', color: '#4daf4a', points: networkReadX },
+            { label: 'Write', color: '#984ea3', points: networkWriteX }
+          ]
         })
       : null
 
-  const networkIOWriteContent =
-    networkWriteX && networkWriteX.length
+  // Disk I/O: merged read + write into one plot
+  const diskIOContent =
+    diskReadX && diskReadX.length && diskWriteX && diskWriteX.length
       ? await getLineGraph({
-          label: 'Network I/O Write (MB)',
-          axisColor,
-          line: {
-            label: 'Write',
-            color: '#6c25be',
-            points: networkWriteX
-          }
+          label: 'Disk I/O (MB)',
+          lines: [
+            { label: 'Read', color: '#ff7f00', points: diskReadX },
+            { label: 'Write', color: '#a65628', points: diskWriteX }
+          ]
         })
       : null
 
-  const diskIOReadContent =
-    diskReadX && diskReadX.length
-      ? await getLineGraph({
-          label: 'Disk I/O Read (MB)',
-          axisColor,
-          line: {
-            label: 'Read',
-            color: '#be4d25',
-            points: diskReadX
-          }
-        })
-      : null
-
-  const diskIOWriteContent =
-    diskWriteX && diskWriteX.length
-      ? await getLineGraph({
-          label: 'Disk I/O Write (MB)',
-          axisColor,
-          line: {
-            label: 'Write',
-            color: '#6c25be',
-            points: diskWriteX
-          }
-        })
-      : null
-
+  // Disk Size: combined total + used as a simple multi-line graph
   const diskSizeUsageContent =
-    diskUsedX && diskUsedX.length && diskAvailableX && diskAvailableX.length
-      ? await getStackedAreaGraph({
+    diskUsedX && diskUsedX.length && diskTotalX && diskTotalX.length
+      ? await getLineGraph({
           label: 'Disk Usage (MB)',
-          axisColor,
-          areas: [
-            {
-              label: 'Used',
-              color: '#377eb899',
-              points: diskUsedX
-            },
-            {
-              label: 'Free',
-              color: '#4daf4a99',
-              points: diskAvailableX
-            }
+          lines: [
+            { label: 'Total', color: '#377eb8', points: diskTotalX },
+            { label: 'Used', color: '#e41a1c', points: diskUsedX }
           ]
         })
       : null
@@ -163,35 +119,14 @@ async function reportWorkflowMetrics(): Promise<string> {
   if (memoryUsageContent) {
     postContentItems.push('### Memory Metrics', '', memoryUsageContent, '')
   }
-  if (
-    (networkIOReadContent && networkIOWriteContent) ||
-    (diskIOReadContent && diskIOWriteContent)
-  ) {
+  if (networkIOContent || diskIOContent) {
     postContentItems.push('### IO Metrics', '')
   }
-  if (networkIOReadContent && networkIOWriteContent) {
-    postContentItems.push(
-      `#### Network I/O (Read)`,
-      '',
-      networkIOReadContent,
-      '',
-      `#### Network I/O (Write)`,
-      '',
-      networkIOWriteContent,
-      ''
-    )
+  if (networkIOContent) {
+    postContentItems.push('#### Network I/O', '', networkIOContent, '')
   }
-  if (diskIOReadContent && diskIOWriteContent) {
-    postContentItems.push(
-      `#### Disk I/O (Read)`,
-      '',
-      diskIOReadContent,
-      '',
-      `#### Disk I/O (Write)`,
-      '',
-      diskIOWriteContent,
-      ''
-    )
+  if (diskIOContent) {
+    postContentItems.push('#### Disk I/O', '', diskIOContent, '')
   }
   if (diskSizeUsageContent) {
     postContentItems.push('### Disk Size Metrics', '', diskSizeUsageContent, '')
@@ -201,7 +136,7 @@ async function reportWorkflowMetrics(): Promise<string> {
 }
 
 async function getCPUStats(): Promise<ProcessedCPUStats> {
-  const userLoadX: ProcessedStats[] = []
+  const totalLoadX: ProcessedStats[] = []
   const systemLoadX: ProcessedStats[] = []
 
   logger.debug('Getting CPU stats ...')
@@ -211,9 +146,9 @@ async function getCPUStats(): Promise<ProcessedCPUStats> {
   }
 
   response.data.forEach((element: CPUStats) => {
-    userLoadX.push({
+    totalLoadX.push({
       x: element.time,
-      y: element.userLoad && element.userLoad > 0 ? element.userLoad : 0
+      y: element.totalLoad && element.totalLoad > 0 ? element.totalLoad : 0
     })
 
     systemLoadX.push({
@@ -222,7 +157,7 @@ async function getCPUStats(): Promise<ProcessedCPUStats> {
     })
   })
 
-  return { userLoadX, systemLoadX }
+  return { totalLoadX, systemLoadX }
 }
 
 async function getMemoryStats(): Promise<{
@@ -331,7 +266,7 @@ async function getDiskStats(): Promise<ProcessedDiskStats> {
 }
 
 async function getDiskSizeStats(): Promise<ProcessedDiskSizeStats> {
-  const diskAvailableX: ProcessedStats[] = []
+  const diskTotalX: ProcessedStats[] = []
   const diskUsedX: ProcessedStats[] = []
 
   logger.debug('Getting disk size stats ...')
@@ -343,12 +278,10 @@ async function getDiskSizeStats(): Promise<ProcessedDiskSizeStats> {
   }
 
   response.data.forEach((element: DiskSizeStats) => {
-    diskAvailableX.push({
+    diskTotalX.push({
       x: element.time,
       y:
-        element.availableSizeMb && element.availableSizeMb > 0
-          ? element.availableSizeMb
-          : 0
+        element.totalSizeMb && element.totalSizeMb > 0 ? element.totalSizeMb : 0
     })
 
     diskUsedX.push({
@@ -357,7 +290,7 @@ async function getDiskSizeStats(): Promise<ProcessedDiskSizeStats> {
     })
   })
 
-  return { diskAvailableX, diskUsedX }
+  return { diskTotalX, diskUsedX }
 }
 
 ///////////////////////////
