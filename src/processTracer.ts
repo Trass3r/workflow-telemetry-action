@@ -20,15 +20,19 @@ async function getProcessTracerBinaryName(): Promise<string | null> {
   const osInfo: si.Systeminformation.OsData = await si.osInfo()
   if (osInfo) {
     // Check whether we are running on Ubuntu
-    if (osInfo.distro === 'Ubuntu') {
+    if (osInfo.distro === 'Ubuntu' && osInfo.arch === 'x64') {
       const majorVersion: number = parseInt(osInfo.release.split('.')[0])
+
       if (majorVersion === 20) {
         logger.info(`Using ${PROC_TRACER_BINARY_NAME_UBUNTU_20}`)
         return PROC_TRACER_BINARY_NAME_UBUNTU_20
       }
 
-      if (majorVersion === 22) {
-        logger.info(`Using ${PROC_TRACER_BINARY_NAME_UBUNTU_22}`)
+      if (majorVersion >= 22) {
+        // Use the Ubuntu 22 binary as a forward-compatible fallback for
+        // newer Ubuntu releases (24, 26, etc.) since the syscall tracing
+        // interface is stable across these versions on x64.
+        logger.info(`Using ${PROC_TRACER_BINARY_NAME_UBUNTU_22} (for Ubuntu ${majorVersion})`)
         return PROC_TRACER_BINARY_NAME_UBUNTU_22
       }
     }
