@@ -30483,10 +30483,12 @@ exports.subSample = subSample;
 exports.getLineGraph = getLineGraph;
 exports.getStackedAreaGraph = getStackedAreaGraph;
 exports.getMemoryGraph = getMemoryGraph;
-function formatPlaceHolderImage(label, color) {
-    const hexColor = color.substring(0, 7).replace('#', '');
-    const size = 14;
-    return `![${label}](https://placehold.co/${size}x${size}/${hexColor}/${hexColor})`;
+// GFM-safe legend swatch: displays the hex color code as a compact inline
+// color reference, followed by the bold label. GitHub strips inline SVGs
+// for security, so we can't embed colored squares via image data URIs.
+function formatLegendSwatch(label, color) {
+    const hex = color.substring(0, 7);
+    return `\`${hex}\` **${label}**`;
 }
 // Convert a Date to a numeric UTC HHMMSS value, e.g. 02:44:50 -> 24450.
 // Leading zeros are not representable as a number, but Mermaid's x-axis
@@ -30554,11 +30556,12 @@ function subSample(points, maxSamples = 500) {
     }
     return [...indices].sort((a, b) => a - b).map(i => points[i]);
 }
-function buildChartHeader(width, height, plotColorPalette) {
+function buildChartHeader(width, height, plotColorPalette, theme) {
+    const themeLine = theme && theme !== 'default' ? `  theme: ${theme}\n` : '';
     return `\`\`\`mermaid
 ---
 config:
-  xyChart:
+${themeLine}  xyChart:
     width: ${width}
     height: ${height}
     xAxis:
@@ -30577,7 +30580,7 @@ function getLineGraph(options) {
         const sampled = subSample(options.line.points, options.maxSamples);
         const xFirst = formatHhmmss(new Date(sampled[0].x));
         const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x));
-        const chartContent = `${buildChartHeader(width, height, options.line.color)}
+        const chartContent = `${buildChartHeader(width, height, options.line.color, options.theme)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   line [${sampled.map(p => formatValue(p.y)).join(',')}]
@@ -30621,12 +30624,12 @@ function getStackedAreaGraph(options) {
             `bar [${bar.map(formatValue).join(',')}]`
         ])
             .join('\n  ');
-        const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
+        const chartContent = `${buildChartHeader(width, height, plotColorPalette, options.theme)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   ${series}
 \`\`\`
-${sampledAreas.map(area => `${formatPlaceHolderImage(area.label, area.color)} **${area.label}**`).join('\n')}
+${sampledAreas.map(area => formatLegendSwatch(area.label, area.color)).join('\n')}
 `;
         return chartContent.trim();
     });
@@ -30653,10 +30656,13 @@ function getMemoryGraph(options) {
         while (usedValues.length < 2) {
             usedValues.push(usedValues.length === 0 ? 0 : usedValues[usedValues.length - 1]);
         }
+        const themeLine = options.theme && options.theme !== 'default'
+            ? `  theme: ${options.theme}\n`
+            : '';
         const chartContent = `\`\`\`mermaid
 ---
 config:
-  xyChart:
+${themeLine}  xyChart:
     width: ${width}
     height: ${height}
     xAxis:
@@ -30673,9 +30679,9 @@ xychart
   line [${totalRamPlusSwap},${totalRamPlusSwap}]
   line [${usedValues.join(',')}]
 \`\`\`
-![Total RAM](https://placehold.co/14x14/e41a1c/e41a1c) **Total RAM**
-![Total RAM + Swap](https://placehold.co/14x14/ff7f00/ff7f00) **Total RAM + Swap**
-![Used](https://placehold.co/14x14/377eb8/377eb8) **Used**
+${formatLegendSwatch('Total RAM', '#e41a1c')}
+${formatLegendSwatch('Total RAM + Swap', '#ff7f00')}
+${formatLegendSwatch('Used', '#377eb8')}
 `;
         return chartContent.trim();
     });
@@ -31096,14 +31102,17 @@ function getProcessTracerBinaryName() {
         const osInfo = yield systeminformation_1.default.osInfo();
         if (osInfo) {
             // Check whether we are running on Ubuntu
-            if (osInfo.distro === 'Ubuntu') {
+            if (osInfo.distro === 'Ubuntu' && osInfo.arch === 'x64') {
                 const majorVersion = parseInt(osInfo.release.split('.')[0]);
                 if (majorVersion === 20) {
                     logger.info(`Using ${PROC_TRACER_BINARY_NAME_UBUNTU_20}`);
                     return PROC_TRACER_BINARY_NAME_UBUNTU_20;
                 }
-                if (majorVersion === 22) {
-                    logger.info(`Using ${PROC_TRACER_BINARY_NAME_UBUNTU_22}`);
+                if (majorVersion >= 22) {
+                    // Use the Ubuntu 22 binary as a forward-compatible fallback for
+                    // newer Ubuntu releases (24, 26, etc.) since the syscall tracing
+                    // interface is stable across these versions on x64.
+                    logger.info(`Using ${PROC_TRACER_BINARY_NAME_UBUNTU_22} (for Ubuntu ${majorVersion})`);
                     return PROC_TRACER_BINARY_NAME_UBUNTU_22;
                 }
             }
@@ -31361,17 +31370,10 @@ function triggerStatCollect() {
 function reportWorkflowMetrics() {
     return __awaiter(this, void 0, void 0, function* () {
         const theme = core.getInput('theme', { required: false });
-        let axisColor = BLACK;
-        switch (theme) {
-            case 'light':
-                axisColor = BLACK;
-                break;
-            case 'dark':
-                axisColor = WHITE;
-                break;
-            default:
-                core.warning(`Invalid theme: ${theme}`);
-        }
+        // Map workflow-telemetry theme to native Mermaid theme for proper
+        // rendering of axes, labels, lines and background in light/dark mode.
+        const mermaidTheme = theme === 'dark' ? 'dark' : 'default';
+        const axisColor = theme === 'dark' ? WHITE : BLACK;
         const { userLoadX, systemLoadX } = yield getCPUStats();
         const { networkReadX, networkWriteX } = yield getNetworkStats();
         const { diskReadX, diskWriteX } = yield getDiskStats();
@@ -31380,6 +31382,7 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getStackedAreaGraph)({
                 label: 'CPU Load (%)',
                 axisColor,
+                theme: mermaidTheme,
                 areas: [
                     {
                         label: 'User Load',
@@ -31396,21 +31399,22 @@ function reportWorkflowMetrics() {
             : null;
         const memoryStats = yield getMemoryStats();
         const { activeMemoryX, totalRamMb, totalRamPlusSwapMb, memoryStartTime, memoryEndTime } = memoryStats;
-        const memoryUsageContent = activeMemoryX.length
-            ? yield (0, graphing_1.getMemoryGraph)({
-                label: 'Memory Usage (MB)',
-                axisColor,
-                startTime: memoryStartTime !== null && memoryStartTime !== void 0 ? memoryStartTime : Date.now(),
-                endTime: memoryEndTime !== null && memoryEndTime !== void 0 ? memoryEndTime : Date.now(),
-                totalRamMb,
-                totalRamPlusSwapMb,
-                usedPoints: activeMemoryX
-            })
+        const memoryUsageContent = activeMemoryX.length ? yield (0, graphing_1.getMemoryGraph)({
+            label: 'Memory Usage (MB)',
+            axisColor,
+            theme: mermaidTheme,
+            startTime: memoryStartTime !== null && memoryStartTime !== void 0 ? memoryStartTime : Date.now(),
+            endTime: memoryEndTime !== null && memoryEndTime !== void 0 ? memoryEndTime : Date.now(),
+            totalRamMb,
+            totalRamPlusSwapMb,
+            usedPoints: activeMemoryX
+        })
             : null;
         const networkIOReadContent = networkReadX && networkReadX.length
             ? yield (0, graphing_1.getLineGraph)({
                 label: 'Network I/O Read (MB)',
                 axisColor,
+                theme: mermaidTheme,
                 line: {
                     label: 'Read',
                     color: '#be4d25',
@@ -31422,6 +31426,7 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getLineGraph)({
                 label: 'Network I/O Write (MB)',
                 axisColor,
+                theme: mermaidTheme,
                 line: {
                     label: 'Write',
                     color: '#6c25be',
@@ -31433,6 +31438,7 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getLineGraph)({
                 label: 'Disk I/O Read (MB)',
                 axisColor,
+                theme: mermaidTheme,
                 line: {
                     label: 'Read',
                     color: '#be4d25',
@@ -31444,6 +31450,7 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getLineGraph)({
                 label: 'Disk I/O Write (MB)',
                 axisColor,
+                theme: mermaidTheme,
                 line: {
                     label: 'Write',
                     color: '#6c25be',
@@ -31455,6 +31462,7 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getStackedAreaGraph)({
                 label: 'Disk Usage (MB)',
                 axisColor,
+                theme: mermaidTheme,
                 areas: [
                     {
                         label: 'Used',

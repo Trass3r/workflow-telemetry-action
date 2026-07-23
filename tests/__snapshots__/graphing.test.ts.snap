@@ -42,9 +42,9 @@ xychart
   line [81919.23,81919.23]
   line [5367,121,7908,1061]
 \`\`\`
-![Total RAM](https://placehold.co/14x14/e41a1c/e41a1c) **Total RAM**
-![Total RAM + Swap](https://placehold.co/14x14/ff7f00/ff7f00) **Total RAM + Swap**
-![Used](https://placehold.co/14x14/377eb8/377eb8) **Used**"
+\`#e41a1c\` **Total RAM**
+\`#ff7f00\` **Total RAM + Swap**
+\`#377eb8\` **Used**"
 `;
 
 exports[`getStackedAreaGraph > getStackedAreaGraph should return a graph response 1`] = `
@@ -69,6 +69,6 @@ xychart
   line [7,100,1,60]
   bar [7,100,1,60]
 \`\`\`
-![User Load](https://placehold.co/14x14/e41a1c/e41a1c) **User Load**
-![System Load](https://placehold.co/14x14/ff7f00/ff7f00) **System Load**"
+\`#e41a1c\` **User Load**
+\`#ff7f00\` **System Load**"
 `;

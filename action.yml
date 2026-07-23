@@ -39,8 +39,8 @@ inputs:
     default: "true"
     required: false
   theme:
-    description: "Set to `dark` to generate charts compatible with Github dark mode. Defaults to 'light'."
-    default: "light"
+    description: "`light` or `dark`. Defaults to 'dark'."
+    default: "dark"
     required: false
 
 runs:

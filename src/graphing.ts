@@ -4,10 +4,12 @@ import {
   StackedAreaGraphOptions
 } from './interfaces'
 
-function formatPlaceHolderImage(label: string, color: string): string {
-  const hexColor = color.substring(0, 7).replace('#', '')
-  const size = 14
-  return `![${label}](https://placehold.co/${size}x${size}/${hexColor}/${hexColor})`
+// GFM-safe legend swatch: displays the hex color code as a compact inline
+// color reference, followed by the bold label. GitHub strips inline SVGs
+// for security, so we can't embed colored squares via image data URIs.
+function formatLegendSwatch(label: string, color: string): string {
+  const hex = color.substring(0, 7)
+  return `\`${hex}\` **${label}**`
 }
 
 // Convert a Date to a numeric UTC HHMMSS value, e.g. 02:44:50 -> 24450.
@@ -90,12 +92,14 @@ export function subSample(
 function buildChartHeader(
   width: number,
   height: number,
-  plotColorPalette: string
+  plotColorPalette: string,
+  theme?: string
 ): string {
+  const themeLine = theme && theme !== 'default' ? `  theme: ${theme}\n` : ''
   return `\`\`\`mermaid
 ---
 config:
-  xyChart:
+${themeLine}  xyChart:
     width: ${width}
     height: ${height}
     xAxis:
@@ -116,7 +120,7 @@ export async function getLineGraph(options: LineGraphOptions): Promise<string> {
   const xFirst = formatHhmmss(new Date(sampled[0].x))
   const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x))
 
-  const chartContent = `${buildChartHeader(width, height, options.line.color)}
+  const chartContent = `${buildChartHeader(width, height, options.line.color, options.theme)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   line [${sampled.map(p => formatValue(p.y)).join(',')}]
@@ -171,12 +175,12 @@ export async function getStackedAreaGraph(
     ])
     .join('\n  ')
 
-  const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
+  const chartContent = `${buildChartHeader(width, height, plotColorPalette, options.theme)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   ${series}
 \`\`\`
-${sampledAreas.map(area => `${formatPlaceHolderImage(area.label, area.color)} **${area.label}**`).join('\n')}
+${sampledAreas.map(area => formatLegendSwatch(area.label, area.color)).join('\n')}
 `
 
   return chartContent.trim()
@@ -194,6 +198,8 @@ export async function getMemoryGraph(options: {
   readonly usedPoints: ProcessedStats[]
   /** Max data points for the used-memory series. Defaults to 1000. */
   readonly maxSamples?: number
+  /** Mermaid theme (e.g. 'default', 'dark'). */
+  readonly theme?: string
 }): Promise<string> {
   const width = 1200
   const height = 350
@@ -221,10 +227,15 @@ export async function getMemoryGraph(options: {
     )
   }
 
+  const themeLine =
+    options.theme && options.theme !== 'default'
+      ? `  theme: ${options.theme}\n`
+      : ''
+
   const chartContent = `\`\`\`mermaid
 ---
 config:
-  xyChart:
+${themeLine}  xyChart:
     width: ${width}
     height: ${height}
     xAxis:
@@ -241,9 +252,9 @@ xychart
   line [${totalRamPlusSwap},${totalRamPlusSwap}]
   line [${usedValues.join(',')}]
 \`\`\`
-![Total RAM](https://placehold.co/14x14/e41a1c/e41a1c) **Total RAM**
-![Total RAM + Swap](https://placehold.co/14x14/ff7f00/ff7f00) **Total RAM + Swap**
-![Used](https://placehold.co/14x14/377eb8/377eb8) **Used**
+${formatLegendSwatch('Total RAM', '#e41a1c')}
+${formatLegendSwatch('Total RAM + Swap', '#ff7f00')}
+${formatLegendSwatch('Used', '#377eb8')}
 `
 
   return chartContent.trim()

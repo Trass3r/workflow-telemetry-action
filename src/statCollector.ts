@@ -36,17 +36,11 @@ async function triggerStatCollect(): Promise<void> {
 
 async function reportWorkflowMetrics(): Promise<string> {
   const theme: string = core.getInput('theme', { required: false })
-  let axisColor = BLACK
-  switch (theme) {
-    case 'light':
-      axisColor = BLACK
-      break
-    case 'dark':
-      axisColor = WHITE
-      break
-    default:
-      core.warning(`Invalid theme: ${theme}`)
-  }
+  // Map workflow-telemetry theme to native Mermaid theme for proper
+  // rendering of axes, labels, lines and background in light/dark mode.
+  const mermaidTheme = theme === 'dark' ? 'dark' : 'default'
+  const axisColor = theme === 'dark' ? WHITE : BLACK
+
 
   const { userLoadX, systemLoadX } = await getCPUStats()
   const { networkReadX, networkWriteX } = await getNetworkStats()
@@ -58,6 +52,7 @@ async function reportWorkflowMetrics(): Promise<string> {
       ? await getStackedAreaGraph({
           label: 'CPU Load (%)',
           axisColor,
+          theme: mermaidTheme,
           areas: [
             {
               label: 'User Load',
@@ -82,10 +77,10 @@ async function reportWorkflowMetrics(): Promise<string> {
     memoryEndTime
   } = memoryStats
 
-  const memoryUsageContent = activeMemoryX.length
-    ? await getMemoryGraph({
+  const memoryUsageContent = activeMemoryX.length      ? await getMemoryGraph({
         label: 'Memory Usage (MB)',
         axisColor,
+        theme: mermaidTheme,
         startTime: memoryStartTime ?? Date.now(),
         endTime: memoryEndTime ?? Date.now(),
         totalRamMb,
@@ -99,6 +94,7 @@ async function reportWorkflowMetrics(): Promise<string> {
       ? await getLineGraph({
           label: 'Network I/O Read (MB)',
           axisColor,
+          theme: mermaidTheme,
           line: {
             label: 'Read',
             color: '#be4d25',
@@ -112,6 +108,7 @@ async function reportWorkflowMetrics(): Promise<string> {
       ? await getLineGraph({
           label: 'Network I/O Write (MB)',
           axisColor,
+          theme: mermaidTheme,
           line: {
             label: 'Write',
             color: '#6c25be',
@@ -125,6 +122,7 @@ async function reportWorkflowMetrics(): Promise<string> {
       ? await getLineGraph({
           label: 'Disk I/O Read (MB)',
           axisColor,
+          theme: mermaidTheme,
           line: {
             label: 'Read',
             color: '#be4d25',
@@ -138,6 +136,7 @@ async function reportWorkflowMetrics(): Promise<string> {
       ? await getLineGraph({
           label: 'Disk I/O Write (MB)',
           axisColor,
+          theme: mermaidTheme,
           line: {
             label: 'Write',
             color: '#6c25be',
@@ -151,6 +150,7 @@ async function reportWorkflowMetrics(): Promise<string> {
       ? await getStackedAreaGraph({
           label: 'Disk Usage (MB)',
           axisColor,
+          theme: mermaidTheme,
           areas: [
             {
               label: 'Used',
