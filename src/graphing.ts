@@ -92,14 +92,12 @@ export function subSample(
 function buildChartHeader(
   width: number,
   height: number,
-  plotColorPalette: string,
-  theme?: string
+  plotColorPalette: string
 ): string {
-  const themeLine = theme && theme !== 'default' ? `  theme: ${theme}\n` : ''
   return `\`\`\`mermaid
 ---
 config:
-${themeLine}  xyChart:
+  xyChart:
     width: ${width}
     height: ${height}
     xAxis:
@@ -120,7 +118,7 @@ export async function getLineGraph(options: LineGraphOptions): Promise<string> {
   const xFirst = formatHhmmss(new Date(sampled[0].x))
   const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x))
 
-  const chartContent = `${buildChartHeader(width, height, options.line.color, options.theme)}
+  const chartContent = `${buildChartHeader(width, height, options.line.color)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   line [${sampled.map(p => formatValue(p.y)).join(',')}]
@@ -159,23 +157,23 @@ export async function getStackedAreaGraph(
     stackedBars.push(currentStackedBar)
   }
 
-  const plotColorPalette = [...sampledAreas]
+  const plotColorPalette = [...stackedBars]
     .reverse()
-    .flatMap((area, i) => [
-      area.color,
-      `${area.color.substring(0, 7)}${((50 / sampledAreas.length) * (i + 1) + 10 * (i + 1)).toFixed(0)}`
-    ])
+    .flatMap((bar, i) => {
+      const area = sampledAreas[stackedBars.length - 1 - i]
+      return [area.color]
+    })
     .join(', ')
 
+  // Use only lines (no duplicate bars) for a clean stacked-line visual.
+  // Mermaid xychart doesn't natively support filled area graphs, and
+  // emulating them with bars creates a messy dual line+bar appearance.
   const series = [...stackedBars]
     .reverse()
-    .flatMap(bar => [
-      `line [${bar.map(formatValue).join(',')}]`,
-      `bar [${bar.map(formatValue).join(',')}]`
-    ])
+    .map(bar => `line [${bar.map(formatValue).join(',')}]`)
     .join('\n  ')
 
-  const chartContent = `${buildChartHeader(width, height, plotColorPalette, options.theme)}
+  const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   ${series}
@@ -198,8 +196,6 @@ export async function getMemoryGraph(options: {
   readonly usedPoints: ProcessedStats[]
   /** Max data points for the used-memory series. Defaults to 1000. */
   readonly maxSamples?: number
-  /** Mermaid theme (e.g. 'default', 'dark'). */
-  readonly theme?: string
 }): Promise<string> {
   const width = 1200
   const height = 350
@@ -227,15 +223,10 @@ export async function getMemoryGraph(options: {
     )
   }
 
-  const themeLine =
-    options.theme && options.theme !== 'default'
-      ? `  theme: ${options.theme}\n`
-      : ''
-
   const chartContent = `\`\`\`mermaid
 ---
 config:
-${themeLine}  xyChart:
+  xyChart:
     width: ${width}
     height: ${height}
     xAxis:
@@ -253,7 +244,7 @@ xychart
   line [${usedValues.join(',')}]
 \`\`\`
 ${formatLegendSwatch('Total RAM', '#e41a1c')}
-${formatLegendSwatch('Total RAM + Swap', '#ff7f00')}
+${formatLegendSwatch('Total RAM + Swap', '#ff7f009')}
 ${formatLegendSwatch('Used', '#377eb8')}
 `
 

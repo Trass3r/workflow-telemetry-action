@@ -59,15 +59,13 @@ config:
       showTick: true
   themeVariables:
     xyChart:
-      plotColorPalette: '#ff7f0099, #ff7f0035, #e41a1c99, #e41a1c70'
+      plotColorPalette: '#ff7f0099, #e41a1c99'
 ---
 xychart
   x-axis "Time" 130124 --> 130302
   y-axis "CPU Load (%)"
   line [100,100,100,100]
-  bar [100,100,100,100]
   line [7,100,1,60]
-  bar [7,100,1,60]
 \`\`\`
 \`#e41a1c\` **User Load**
 \`#ff7f00\` **System Load**"

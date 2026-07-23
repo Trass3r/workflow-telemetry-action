@@ -78,8 +78,6 @@ export interface LineGraphOptions {
   }
   /** Max data points per series. Defaults to 1000. */
   readonly maxSamples?: number
-  /** Mermaid theme (e.g. 'default', 'dark'). Used instead of axisColor when set. */
-  readonly theme?: string
 }
 
 export interface StackedArea {
@@ -94,8 +92,6 @@ export interface StackedAreaGraphOptions {
   readonly areas: StackedArea[]
   /** Max data points per series. Defaults to 1000. */
   readonly maxSamples?: number
-  /** Mermaid theme (e.g. 'default', 'dark'). Used instead of axisColor when set. */
-  readonly theme?: string
 }
 
 export interface CompletedCommand {

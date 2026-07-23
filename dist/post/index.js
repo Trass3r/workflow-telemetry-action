@@ -40383,12 +40383,11 @@ function subSample(points, maxSamples = 500) {
     }
     return [...indices].sort((a, b) => a - b).map(i => points[i]);
 }
-function buildChartHeader(width, height, plotColorPalette, theme) {
-    const themeLine = theme && theme !== 'default' ? `  theme: ${theme}\n` : '';
+function buildChartHeader(width, height, plotColorPalette) {
     return `\`\`\`mermaid
 ---
 config:
-${themeLine}  xyChart:
+  xyChart:
     width: ${width}
     height: ${height}
     xAxis:
@@ -40407,7 +40406,7 @@ function getLineGraph(options) {
         const sampled = subSample(options.line.points, options.maxSamples);
         const xFirst = formatHhmmss(new Date(sampled[0].x));
         const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x));
-        const chartContent = `${buildChartHeader(width, height, options.line.color, options.theme)}
+        const chartContent = `${buildChartHeader(width, height, options.line.color)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   line [${sampled.map(p => formatValue(p.y)).join(',')}]
@@ -40437,21 +40436,21 @@ function getStackedAreaGraph(options) {
             const currentStackedBar = a.points.map((point, index) => point.y + lastStackedBar[index]);
             stackedBars.push(currentStackedBar);
         }
-        const plotColorPalette = [...sampledAreas]
+        const plotColorPalette = [...stackedBars]
             .reverse()
-            .flatMap((area, i) => [
-            area.color,
-            `${area.color.substring(0, 7)}${((50 / sampledAreas.length) * (i + 1) + 10 * (i + 1)).toFixed(0)}`
-        ])
+            .flatMap((bar, i) => {
+            const area = sampledAreas[stackedBars.length - 1 - i];
+            return [area.color];
+        })
             .join(', ');
+        // Use only lines (no duplicate bars) for a clean stacked-line visual.
+        // Mermaid xychart doesn't natively support filled area graphs, and
+        // emulating them with bars creates a messy dual line+bar appearance.
         const series = [...stackedBars]
             .reverse()
-            .flatMap(bar => [
-            `line [${bar.map(formatValue).join(',')}]`,
-            `bar [${bar.map(formatValue).join(',')}]`
-        ])
+            .map(bar => `line [${bar.map(formatValue).join(',')}]`)
             .join('\n  ');
-        const chartContent = `${buildChartHeader(width, height, plotColorPalette, options.theme)}
+        const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   ${series}
@@ -40483,13 +40482,10 @@ function getMemoryGraph(options) {
         while (usedValues.length < 2) {
             usedValues.push(usedValues.length === 0 ? 0 : usedValues[usedValues.length - 1]);
         }
-        const themeLine = options.theme && options.theme !== 'default'
-            ? `  theme: ${options.theme}\n`
-            : '';
         const chartContent = `\`\`\`mermaid
 ---
 config:
-${themeLine}  xyChart:
+  xyChart:
     width: ${width}
     height: ${height}
     xAxis:
@@ -40507,7 +40503,7 @@ xychart
   line [${usedValues.join(',')}]
 \`\`\`
 ${formatLegendSwatch('Total RAM', '#e41a1c')}
-${formatLegendSwatch('Total RAM + Swap', '#ff7f00')}
+${formatLegendSwatch('Total RAM + Swap', '#ff7f009')}
 ${formatLegendSwatch('Used', '#377eb8')}
 `;
         return chartContent.trim();
@@ -41306,9 +41302,6 @@ function triggerStatCollect() {
 function reportWorkflowMetrics() {
     return __awaiter(this, void 0, void 0, function* () {
         const theme = core.getInput('theme', { required: false });
-        // Map workflow-telemetry theme to native Mermaid theme for proper
-        // rendering of axes, labels, lines and background in light/dark mode.
-        const mermaidTheme = theme === 'dark' ? 'dark' : 'default';
         const axisColor = theme === 'dark' ? WHITE : BLACK;
         const { userLoadX, systemLoadX } = yield getCPUStats();
         const { networkReadX, networkWriteX } = yield getNetworkStats();
@@ -41318,7 +41311,6 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getStackedAreaGraph)({
                 label: 'CPU Load (%)',
                 axisColor,
-                theme: mermaidTheme,
                 areas: [
                     {
                         label: 'User Load',
@@ -41335,22 +41327,21 @@ function reportWorkflowMetrics() {
             : null;
         const memoryStats = yield getMemoryStats();
         const { activeMemoryX, totalRamMb, totalRamPlusSwapMb, memoryStartTime, memoryEndTime } = memoryStats;
-        const memoryUsageContent = activeMemoryX.length ? yield (0, graphing_1.getMemoryGraph)({
-            label: 'Memory Usage (MB)',
-            axisColor,
-            theme: mermaidTheme,
-            startTime: memoryStartTime !== null && memoryStartTime !== void 0 ? memoryStartTime : Date.now(),
-            endTime: memoryEndTime !== null && memoryEndTime !== void 0 ? memoryEndTime : Date.now(),
-            totalRamMb,
-            totalRamPlusSwapMb,
-            usedPoints: activeMemoryX
-        })
+        const memoryUsageContent = activeMemoryX.length
+            ? yield (0, graphing_1.getMemoryGraph)({
+                label: 'Memory Usage (MB)',
+                axisColor,
+                startTime: memoryStartTime !== null && memoryStartTime !== void 0 ? memoryStartTime : Date.now(),
+                endTime: memoryEndTime !== null && memoryEndTime !== void 0 ? memoryEndTime : Date.now(),
+                totalRamMb,
+                totalRamPlusSwapMb,
+                usedPoints: activeMemoryX
+            })
             : null;
         const networkIOReadContent = networkReadX && networkReadX.length
             ? yield (0, graphing_1.getLineGraph)({
                 label: 'Network I/O Read (MB)',
                 axisColor,
-                theme: mermaidTheme,
                 line: {
                     label: 'Read',
                     color: '#be4d25',
@@ -41362,7 +41353,6 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getLineGraph)({
                 label: 'Network I/O Write (MB)',
                 axisColor,
-                theme: mermaidTheme,
                 line: {
                     label: 'Write',
                     color: '#6c25be',
@@ -41374,7 +41364,6 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getLineGraph)({
                 label: 'Disk I/O Read (MB)',
                 axisColor,
-                theme: mermaidTheme,
                 line: {
                     label: 'Read',
                     color: '#be4d25',
@@ -41386,7 +41375,6 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getLineGraph)({
                 label: 'Disk I/O Write (MB)',
                 axisColor,
-                theme: mermaidTheme,
                 line: {
                     label: 'Write',
                     color: '#6c25be',
@@ -41398,7 +41386,6 @@ function reportWorkflowMetrics() {
             ? yield (0, graphing_1.getStackedAreaGraph)({
                 label: 'Disk Usage (MB)',
                 axisColor,
-                theme: mermaidTheme,
                 areas: [
                     {
                         label: 'Used',
