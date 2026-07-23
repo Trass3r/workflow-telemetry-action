@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /* eslint-disable no-console */
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
