@@ -40,6 +40,7 @@ describe('getLineGraph', () => {
     const result = await getLineGraph({
       label: 'Network I/O Read (MB)',
       axisColor,
+      maxSamples: 5,
       line: {
         label: 'Read',
         color: '#be4d25',
@@ -69,6 +70,7 @@ describe('getMemoryGraph', () => {
     const result = await getMemoryGraph({
       label: 'Memory Usage (MB)',
       axisColor: BLACK,
+      maxSamples: 5,
       startTime: usedPoints[0].x,
       endTime: usedPoints[usedPoints.length - 1].x,
       totalRamMb: 15983.23,
@@ -106,6 +108,7 @@ describe('getStackedAreaGraph', () => {
     const result = await getStackedAreaGraph({
       label: 'CPU Load (%)',
       axisColor,
+      maxSamples: 5,
       areas: [
         {
           label: 'User Load',

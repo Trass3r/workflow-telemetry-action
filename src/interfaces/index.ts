@@ -76,6 +76,8 @@ export interface LineGraphOptions {
     readonly color: string
     readonly points: ProcessedStats[]
   }
+  /** Max data points per series. Defaults to 1000. */
+  readonly maxSamples?: number
 }
 
 export interface StackedArea {
@@ -88,6 +90,8 @@ export interface StackedAreaGraphOptions {
   readonly label: string
   readonly axisColor: string
   readonly areas: StackedArea[]
+  /** Max data points per series. Defaults to 1000. */
+  readonly maxSamples?: number
 }
 
 export interface CompletedCommand {

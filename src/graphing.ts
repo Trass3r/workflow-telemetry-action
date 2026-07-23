@@ -43,7 +43,7 @@ function formatValue(value: number): number {
 // syntax (start --> end) accepts any number of y-values.
 function subSample(
   points: ProcessedStats[],
-  maxSamples: number = 20
+  maxSamples: number = 500
 ): ProcessedStats[] {
   if (points.length <= maxSamples) {
     return points
@@ -82,14 +82,14 @@ export async function getLineGraph(options: LineGraphOptions): Promise<string> {
   const width = 1200
   const height = 350
 
-  const sampled = subSample(options.line.points)
+  const sampled = subSample(options.line.points, options.maxSamples)
   const xFirst = formatHhmmss(new Date(sampled[0].x))
   const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x))
 
   const chartContent = `${buildChartHeader(width, height, options.line.color)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
-  line [${sampled.map(p => formatValue(p.y)).join(', ')}]
+  line [${sampled.map(p => formatValue(p.y)).join(',')}]
 \`\`\``
 
   return chartContent.trim()
@@ -102,7 +102,7 @@ export async function getStackedAreaGraph(
   const height = 350
 
   const firstArea = options.areas[0] // Assuming all areas share x values
-  const sampledFirst = subSample(firstArea.points)
+  const sampledFirst = subSample(firstArea.points, options.maxSamples)
   const xFirst = formatHhmmss(new Date(sampledFirst[0].x))
   const xLast = formatHhmmss(new Date(sampledFirst[sampledFirst.length - 1].x))
 
@@ -111,7 +111,7 @@ export async function getStackedAreaGraph(
   const sampledAreas = options.areas.map(area => ({
     label: area.label,
     color: area.color,
-    points: subSample(area.points)
+    points: subSample(area.points, options.maxSamples)
   }))
 
   for (const a of sampledAreas) {
@@ -136,8 +136,8 @@ export async function getStackedAreaGraph(
   const series = [...stackedBars]
     .reverse()
     .flatMap(bar => [
-      `line [${bar.map(formatValue).join(', ')}]`,
-      `bar [${bar.map(formatValue).join(', ')}]`
+      `line [${bar.map(formatValue).join(',')}]`,
+      `bar [${bar.map(formatValue).join(',')}]`
     ])
     .join('\n  ')
 
@@ -162,11 +162,13 @@ export async function getMemoryGraph(options: {
   readonly totalRamMb: number
   readonly totalRamPlusSwapMb: number
   readonly usedPoints: ProcessedStats[]
+  /** Max data points for the used-memory series. Defaults to 1000. */
+  readonly maxSamples?: number
 }): Promise<string> {
   const width = 1200
   const height = 350
 
-  const sampled = subSample(options.usedPoints)
+  const sampled = subSample(options.usedPoints, options.maxSamples)
   const xFirst = formatHhmmss(new Date(options.startTime))
   const xLast = formatHhmmss(new Date(options.endTime))
 
@@ -205,9 +207,9 @@ config:
 xychart
   x-axis "Time" ${xStart} --> ${xEnd}
   y-axis "${options.label}"
-  line [${totalRam}, ${totalRam}]
-  line [${totalRamPlusSwap}, ${totalRamPlusSwap}]
-  line [${usedValues.join(', ')}]
+  line [${totalRam},${totalRam}]
+  line [${totalRamPlusSwap},${totalRamPlusSwap}]
+  line [${usedValues.join(',')}]
 \`\`\`
 ![Total RAM](https://placehold.co/14x14/e41a1c/e41a1c) **Total RAM**
 ![Total RAM + Swap](https://placehold.co/14x14/ff7f00/ff7f00) **Total RAM + Swap**
