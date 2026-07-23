@@ -4,7 +4,8 @@ import { beforeAll, describe, expect, test } from 'vitest'
 import {
   getLineGraph,
   getStackedAreaGraph,
-  getMemoryGraph
+  getMemoryGraph,
+  subSample
 } from '../src/graphing'
 import { faker } from '@faker-js/faker'
 import mermaid from 'mermaid'
@@ -22,6 +23,66 @@ beforeAll(() => {
   faker.seed(123)
   faker.setDefaultRefDate(new Date('2024-01-01T00:00:00.000Z'))
   mermaid.initialize({ startOnLoad: false })
+})
+
+describe('subSample (min-max decimation)', () => {
+  test('should preserve spikes and valleys', () => {
+    // 50 points: gradually increasing baseline with injected extremes.
+    const points: { x: number; y: number }[] = []
+    for (let i = 0; i < 50; i++) {
+      points.push({ x: i * 1000, y: 50 + i })
+    }
+    points[10] = { x: 10_000, y: 999 } // tall spike
+    points[30] = { x: 30_000, y: -500 } // deep valley
+
+    const result = subSample(points, 10)
+
+    const yValues = result.map(p => p.y)
+    expect(Math.max(...yValues)).toBe(999) // spike preserved
+    expect(Math.min(...yValues)).toBe(-500) // valley preserved
+
+    // First and last points always present.
+    expect(result[0].y).toBe(50)
+    expect(result[result.length - 1].y).toBe(99)
+
+    // Temporal order maintained.
+    for (let i = 1; i < result.length; i++) {
+      expect(result[i].x).toBeGreaterThan(result[i - 1].x)
+    }
+  })
+
+  test('should return all points when under maxSamples', () => {
+    const points = [
+      { x: 0, y: 1 },
+      { x: 1, y: 2 },
+      { x: 2, y: 3 }
+    ]
+    expect(subSample(points, 10)).toEqual(points)
+  })
+
+  test('should collapse flat data to exactly first + last', () => {
+    const points = Array.from({ length: 100 }, (_, i) => ({
+      x: i * 1000,
+      y: 42
+    }))
+    const result = subSample(points, 10)
+    // Flat data only needs two points for a horizontal line.
+    expect(result).toHaveLength(2)
+    expect(result[0]).toEqual({ x: 0, y: 42 })
+    expect(result[1]).toEqual({ x: 99_000, y: 42 })
+  })
+
+  test('should maintain correct order with alternating min/max', () => {
+    // Zigzag data where each bucket has distinct min and max.
+    const points = Array.from({ length: 100 }, (_, i) => ({
+      x: i * 1000,
+      y: i % 2 === 0 ? i * 2 : -i * 2
+    }))
+    const result = subSample(points, 50)
+    for (let i = 1; i < result.length; i++) {
+      expect(result[i].x).toBeGreaterThan(result[i - 1].x)
+    }
+  })
 })
 
 describe('getLineGraph', () => {

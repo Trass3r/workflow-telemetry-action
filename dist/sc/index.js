@@ -30241,6 +30241,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.subSample = subSample;
 exports.getLineGraph = getLineGraph;
 exports.getStackedAreaGraph = getStackedAreaGraph;
 exports.getMemoryGraph = getMemoryGraph;
@@ -30249,15 +30250,14 @@ function formatPlaceHolderImage(label, color) {
     const size = 14;
     return `![${label}](https://placehold.co/${size}x${size}/${hexColor}/${hexColor})`;
 }
-// Convert a Date to a 6-digit UTC HHMMSS string, e.g. 02:44:50 -> "024450".
-// Used so the x-axis range encodes a readable timestamp in a compact form.
+// Convert a Date to a numeric UTC HHMMSS value, e.g. 02:44:50 -> 24450.
+// Leading zeros are not representable as a number, but Mermaid's x-axis
+// range syntax requires bare numbers (not quoted strings).
 function formatHhmmss(date) {
     const hours = date.getUTCHours();
     const minutes = date.getUTCMinutes();
     const seconds = date.getUTCSeconds();
-    return (hours.toString().padStart(2, '0') +
-        minutes.toString().padStart(2, '0') +
-        seconds.toString().padStart(2, '0'));
+    return hours * 10000 + minutes * 100 + seconds;
 }
 // Restrict how many decimal places we emit, but only for "large" floats so
 // that small values (< 1) don't get collapsed to 0.
@@ -30276,14 +30276,45 @@ function formatValue(value) {
     // Integers and larger numbers are trimmed to two decimals.
     return Number(value.toFixed(2));
 }
-// Reduce a series to just the first and last sample. With two x-axis ticks
-// (start --> end) Mermaid only supports two data points per series, and this
-// also collapses very long workflows into a compact chart.
-function subSample(points) {
-    if (points.length <= 2) {
+// Min-Max Decimation: splits the data stream into horizontal buckets and
+// retains only the absolute minimum and maximum y-values for each bucket,
+// ensuring spikes and valleys are never clipped out. Always preserves the
+// first and last data points for chart boundary context.
+function subSample(points, maxSamples = 500) {
+    if (points.length <= maxSamples) {
         return points;
     }
-    return [points[0], points[points.length - 1]];
+    // Short-circuit for flat (constant) data — only first + last are needed.
+    // This naturally produces the minimal 2-point line that Mermaid needs for
+    // a horizontal reference, avoiding redundant intermediate points.
+    const firstY = points[0].y;
+    if (points.every(p => p.y === firstY)) {
+        return [points[0], points[points.length - 1]];
+    }
+    // Min-max decimation: each bucket contributes up to 2 points (min + max).
+    // Reserve 2 slots for the first and last points to guarantee chart
+    // boundary coverage.
+    const bucketCount = Math.max(1, Math.floor((maxSamples - 2) / 2));
+    const bucketSize = (points.length - 1) / bucketCount;
+    // Use a Set to deduplicate when min === max in a bucket.
+    const indices = new Set();
+    indices.add(0);
+    indices.add(points.length - 1);
+    for (let i = 0; i < bucketCount; i++) {
+        const start = Math.round(i * bucketSize);
+        const end = Math.min(points.length - 1, Math.round((i + 1) * bucketSize));
+        let minIdx = start;
+        let maxIdx = start;
+        for (let j = start; j <= end; j++) {
+            if (points[j].y < points[minIdx].y)
+                minIdx = j;
+            if (points[j].y > points[maxIdx].y)
+                maxIdx = j;
+        }
+        indices.add(minIdx);
+        indices.add(maxIdx);
+    }
+    return [...indices].sort((a, b) => a - b).map(i => points[i]);
 }
 function buildChartHeader(width, height, plotColorPalette) {
     return `\`\`\`mermaid
@@ -30305,13 +30336,13 @@ function getLineGraph(options) {
     return __awaiter(this, void 0, void 0, function* () {
         const width = 1200;
         const height = 350;
-        const sampled = subSample(options.line.points);
+        const sampled = subSample(options.line.points, options.maxSamples);
         const xFirst = formatHhmmss(new Date(sampled[0].x));
         const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x));
         const chartContent = `${buildChartHeader(width, height, options.line.color)}
   x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
-  line [${sampled.map(p => formatValue(p.y)).join(', ')}]
+  line [${sampled.map(p => formatValue(p.y)).join(',')}]
 \`\`\``;
         return chartContent.trim();
     });
@@ -30321,7 +30352,7 @@ function getStackedAreaGraph(options) {
         const width = 1200;
         const height = 350;
         const firstArea = options.areas[0]; // Assuming all areas share x values
-        const sampledFirst = subSample(firstArea.points);
+        const sampledFirst = subSample(firstArea.points, options.maxSamples);
         const xFirst = formatHhmmss(new Date(sampledFirst[0].x));
         const xLast = formatHhmmss(new Date(sampledFirst[sampledFirst.length - 1].x));
         // Sum each area on top of the previous one to produce stacked values.
@@ -30329,7 +30360,7 @@ function getStackedAreaGraph(options) {
         const sampledAreas = options.areas.map(area => ({
             label: area.label,
             color: area.color,
-            points: subSample(area.points)
+            points: subSample(area.points, options.maxSamples)
         }));
         for (const a of sampledAreas) {
             const lastStackedBar = stackedBars.length > 0
@@ -30348,8 +30379,8 @@ function getStackedAreaGraph(options) {
         const series = [...stackedBars]
             .reverse()
             .flatMap(bar => [
-            `line [${bar.map(formatValue).join(', ')}]`,
-            `bar [${bar.map(formatValue).join(', ')}]`
+            `line [${bar.map(formatValue).join(',')}]`,
+            `bar [${bar.map(formatValue).join(',')}]`
         ])
             .join('\n  ');
         const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
@@ -30368,7 +30399,7 @@ function getMemoryGraph(options) {
     return __awaiter(this, void 0, void 0, function* () {
         const width = 1200;
         const height = 350;
-        const sampled = subSample(options.usedPoints);
+        const sampled = subSample(options.usedPoints, options.maxSamples);
         const xFirst = formatHhmmss(new Date(options.startTime));
         const xLast = formatHhmmss(new Date(options.endTime));
         // If sampling dropped a point, make sure we still have two timestamps to
@@ -30380,7 +30411,7 @@ function getMemoryGraph(options) {
         const totalRam = formatValue(options.totalRamMb);
         const totalRamPlusSwap = formatValue(options.totalRamPlusSwapMb);
         const usedValues = sampled.map(p => formatValue(p.y));
-        // Ensure exactly two entries to match the two x ticks.
+        // Ensure at least two entries so Mermaid can draw the line.
         while (usedValues.length < 2) {
             usedValues.push(usedValues.length === 0 ? 0 : usedValues[usedValues.length - 1]);
         }
@@ -30400,9 +30431,9 @@ config:
 xychart
   x-axis "Time" ${xStart} --> ${xEnd}
   y-axis "${options.label}"
-  line [${totalRam}, ${totalRam}]
-  line [${totalRamPlusSwap}, ${totalRamPlusSwap}]
-  line [${usedValues.join(', ')}]
+  line [${totalRam},${totalRam}]
+  line [${totalRamPlusSwap},${totalRamPlusSwap}]
+  line [${usedValues.join(',')}]
 \`\`\`
 ![Total RAM](https://placehold.co/14x14/e41a1c/e41a1c) **Total RAM**
 ![Total RAM + Swap](https://placehold.co/14x14/ff7f00/ff7f00) **Total RAM + Swap**

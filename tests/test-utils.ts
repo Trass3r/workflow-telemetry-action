@@ -11,7 +11,10 @@ export function extractMermaidDiagram(markdown: string): string {
 // and when it is imported (static vs dynamic import, DOM setup, etc.).
 export async function assertValidMermaid(
   mermaidInstance: {
-    parse(text: string, options?: { suppressErrors: boolean }): Promise<boolean | string>
+    parse(
+      text: string,
+      options?: { suppressErrors: boolean }
+    ): Promise<boolean | string>
   },
   markdown: string
 ): Promise<void> {

@@ -38,23 +38,53 @@ function formatValue(value: number): number {
   return Number(value.toFixed(2))
 }
 
-// Evenly select up to maxSamples data points from the series so Mermaid
-// receives enough points to show meaningful variation. The x-axis range
-// syntax (start --> end) accepts any number of y-values.
-function subSample(
+// Min-Max Decimation: splits the data stream into horizontal buckets and
+// retains only the absolute minimum and maximum y-values for each bucket,
+// ensuring spikes and valleys are never clipped out. Always preserves the
+// first and last data points for chart boundary context.
+export function subSample(
   points: ProcessedStats[],
   maxSamples: number = 500
 ): ProcessedStats[] {
   if (points.length <= maxSamples) {
     return points
   }
-  const step = (points.length - 1) / (maxSamples - 1)
-  const result: ProcessedStats[] = []
-  for (let i = 0; i < maxSamples; i++) {
-    const index = Math.round(i * step)
-    result.push(points[index])
+
+  // Short-circuit for flat (constant) data — only first + last are needed.
+  // This naturally produces the minimal 2-point line that Mermaid needs for
+  // a horizontal reference, avoiding redundant intermediate points.
+  const firstY = points[0].y
+  if (points.every(p => p.y === firstY)) {
+    return [points[0], points[points.length - 1]]
   }
-  return result
+
+  // Min-max decimation: each bucket contributes up to 2 points (min + max).
+  // Reserve 2 slots for the first and last points to guarantee chart
+  // boundary coverage.
+  const bucketCount = Math.max(1, Math.floor((maxSamples - 2) / 2))
+  const bucketSize = (points.length - 1) / bucketCount
+
+  // Use a Set to deduplicate when min === max in a bucket.
+  const indices = new Set<number>()
+  indices.add(0)
+  indices.add(points.length - 1)
+
+  for (let i = 0; i < bucketCount; i++) {
+    const start = Math.round(i * bucketSize)
+    const end = Math.min(points.length - 1, Math.round((i + 1) * bucketSize))
+
+    let minIdx = start
+    let maxIdx = start
+    for (let j = start; j <= end; j++) {
+      if (points[j].y < points[minIdx].y) minIdx = j
+      if (points[j].y > points[maxIdx].y) maxIdx = j
+    }
+
+    indices.add(minIdx)
+    indices.add(maxIdx)
+  }
+
+  return [...indices].sort((a, b) => a - b).map(i => points[i])
 }
 
 function buildChartHeader(

@@ -4,10 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { ChildProcess, spawn } from 'child_process'
 import http from 'http'
 import path from 'path'
-import {
-  getStackedAreaGraph,
-  getMemoryGraph
-} from '../src/graphing'
+import { getStackedAreaGraph, getMemoryGraph } from '../src/graphing'
 import { JSDOM } from 'jsdom'
 import type { default as MermaidType } from 'mermaid'
 import { assertValidMermaid } from './test-utils'
