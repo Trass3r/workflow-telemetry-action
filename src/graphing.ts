@@ -10,8 +10,9 @@ function formatPlaceHolderImage(label: string, color: string): string {
   return `![${label}](https://placehold.co/${size}x${size}/${hexColor}/${hexColor})`
 }
 
-// Convert a Date to a 6-digit UTC HHMMSS number, e.g. 11:53:30 -> 115330.
-// Used so the x-axis range encodes a readable timestamp in a compact form.
+// Convert a Date to a numeric UTC HHMMSS value, e.g. 02:44:50 -> 24450.
+// Leading zeros are not representable as a number, but Mermaid's x-axis
+// range syntax requires bare numbers (not quoted strings).
 function formatHhmmss(date: Date): number {
   const hours = date.getUTCHours()
   const minutes = date.getUTCMinutes()
@@ -77,7 +78,7 @@ export async function getLineGraph(options: LineGraphOptions): Promise<string> {
   const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x))
 
   const chartContent = `${buildChartHeader(width, height, options.line.color)}
-  x-axis "${options.label}" ${xFirst} --> ${xLast}
+  x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   line [${sampled.map(p => formatValue(p.y)).join(', ')}]
 \`\`\``
@@ -132,7 +133,7 @@ export async function getStackedAreaGraph(
     .join('\n  ')
 
   const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
-  x-axis "${options.label}" ${xFirst} --> ${xLast}
+  x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   ${series}
 \`\`\`
@@ -193,7 +194,7 @@ config:
       plotColorPalette: '#e41a1c99, #ff7f0099, #377eb899'
 ---
 xychart
-  x-axis "${options.label}" ${xStart} --> ${xEnd}
+  x-axis "Time" ${xStart} --> ${xEnd}
   y-axis "${options.label}"
   line [${totalRam}, ${totalRam}]
   line [${totalRamPlusSwap}, ${totalRamPlusSwap}]

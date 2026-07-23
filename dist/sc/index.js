@@ -30249,13 +30249,15 @@ function formatPlaceHolderImage(label, color) {
     const size = 14;
     return `![${label}](https://placehold.co/${size}x${size}/${hexColor}/${hexColor})`;
 }
-// Convert a Date to a 6-digit UTC HHMMSS number, e.g. 11:53:30 -> 115330.
+// Convert a Date to a 6-digit UTC HHMMSS string, e.g. 02:44:50 -> "024450".
 // Used so the x-axis range encodes a readable timestamp in a compact form.
 function formatHhmmss(date) {
     const hours = date.getUTCHours();
     const minutes = date.getUTCMinutes();
     const seconds = date.getUTCSeconds();
-    return hours * 10000 + minutes * 100 + seconds;
+    return (hours.toString().padStart(2, '0') +
+        minutes.toString().padStart(2, '0') +
+        seconds.toString().padStart(2, '0'));
 }
 // Restrict how many decimal places we emit, but only for "large" floats so
 // that small values (< 1) don't get collapsed to 0.
@@ -30307,7 +30309,7 @@ function getLineGraph(options) {
         const xFirst = formatHhmmss(new Date(sampled[0].x));
         const xLast = formatHhmmss(new Date(sampled[sampled.length - 1].x));
         const chartContent = `${buildChartHeader(width, height, options.line.color)}
-  x-axis "${options.label}" ${xFirst} --> ${xLast}
+  x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   line [${sampled.map(p => formatValue(p.y)).join(', ')}]
 \`\`\``;
@@ -30351,7 +30353,7 @@ function getStackedAreaGraph(options) {
         ])
             .join('\n  ');
         const chartContent = `${buildChartHeader(width, height, plotColorPalette)}
-  x-axis "${options.label}" ${xFirst} --> ${xLast}
+  x-axis "Time" ${xFirst} --> ${xLast}
   y-axis "${options.label}"
   ${series}
 \`\`\`
@@ -30396,7 +30398,7 @@ config:
       plotColorPalette: '#e41a1c99, #ff7f0099, #377eb899'
 ---
 xychart
-  x-axis "${options.label}" ${xStart} --> ${xEnd}
+  x-axis "Time" ${xStart} --> ${xEnd}
   y-axis "${options.label}"
   line [${totalRam}, ${totalRam}]
   line [${totalRamPlusSwap}, ${totalRamPlusSwap}]
