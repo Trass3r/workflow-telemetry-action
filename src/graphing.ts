@@ -38,14 +38,23 @@ function formatValue(value: number): number {
   return Number(value.toFixed(2))
 }
 
-// Reduce a series to just the first and last sample. With two x-axis ticks
-// (start --> end) Mermaid only supports two data points per series, and this
-// also collapses very long workflows into a compact chart.
-function subSample(points: ProcessedStats[]): ProcessedStats[] {
-  if (points.length <= 2) {
+// Evenly select up to maxSamples data points from the series so Mermaid
+// receives enough points to show meaningful variation. The x-axis range
+// syntax (start --> end) accepts any number of y-values.
+function subSample(
+  points: ProcessedStats[],
+  maxSamples: number = 20
+): ProcessedStats[] {
+  if (points.length <= maxSamples) {
     return points
   }
-  return [points[0], points[points.length - 1]]
+  const step = (points.length - 1) / (maxSamples - 1)
+  const result: ProcessedStats[] = []
+  for (let i = 0; i < maxSamples; i++) {
+    const index = Math.round(i * step)
+    result.push(points[index])
+  }
+  return result
 }
 
 function buildChartHeader(
@@ -173,7 +182,7 @@ export async function getMemoryGraph(options: {
   const totalRam = formatValue(options.totalRamMb)
   const totalRamPlusSwap = formatValue(options.totalRamPlusSwapMb)
   const usedValues = sampled.map(p => formatValue(p.y))
-  // Ensure exactly two entries to match the two x ticks.
+  // Ensure at least two entries so Mermaid can draw the line.
   while (usedValues.length < 2) {
     usedValues.push(
       usedValues.length === 0 ? 0 : usedValues[usedValues.length - 1]
